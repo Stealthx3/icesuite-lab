@@ -21,7 +21,7 @@ every IceSuite project is built and tested.
 
 ## Features
 
-- **Base images** for each kind of project (Rust library, Qt app, Kotlin app, .NET plug-in, web stack), each built from a script into a dated libvirt volume.
+- **Base images** for each kind of project (Rust library, Qt app, Kotlin app, .NET plug-in, web stack, and `hw` for hardware tests on Debian's generic kernel), each built from a script into a dated libvirt volume.
 - **The Windows 11 development guest**: UEFI, Secure Boot and a TPM 2.0, installed unattended, with MSVC, Qt 6, a JDK and Gradle, Rust's MSVC target and .NET, driven from the Linux host over SSH.
 - **Shared test servers**: Jellyfin 12.x and 10.11, RomM and Grimmory in one server guest per host, set up unattended with generated test media, ROMs and books, with port checks, remapping and one address map.
 - **Lab audit**: the guest cap, paused guests, disks outside the lab pool and pool space, for the suite's workspace audit.

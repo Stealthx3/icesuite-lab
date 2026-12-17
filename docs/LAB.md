@@ -48,7 +48,7 @@ is large (12 GB of memory), so never leave it running.
 
 ## Which kit features need the generic kernel
 
-Every base image today (`lab-base-debian13` and the five `icesuite-img-*`) boots **Debian's cloud kernel**
+Every base image except `hw` (`lab-base-debian13` and the five `icesuite-img-{rust,qt,kotlin,dotnet,web}-*`) boots **Debian's cloud kernel**
 (`*-cloud-amd64`), which has no DRM driver and no uinput. For a guest that uses the kit:
 
 | Kit feature | Cloud kernel | Needs `linux-image-amd64` |
@@ -60,8 +60,9 @@ Every base image today (`lab-base-debian13` and the five `icesuite-img-*`) boots
 | HDMI sinks, layer 3 (snd-hda-intel, snd-hda-codec-hdmi) | to be checked with 1.4 | likely |
 
 To switch a guest: `sudo apt-get install linux-image-amd64 && sudo apt-get purge 'linux-image-*cloud*'`, then
-reboot (take a snapshot first). `hw` names the missing piece when a guest can't take a profile. An `hw` base
-variant with the generic kernel as the default is planned (PLAN 0.8).
+reboot (take a snapshot first), or start the guest from the `hw` base (`LAB_BASE=hw` in its lab.env): the generic
+kernel as the default, `uinput` and `uhid` loaded at boot, and evtest, libinput-tools, v4l-utils, ir-keytable, lirc,
+strace and edid-decode installed (`images/hw.sh`, PLAN 0.8). `hw` names the missing piece when a guest can't take a profile.
 - Audit: `icesuite labkit guests` (or `--json`); with devkit 1.2.0+ also `icesuite lab guests`, and `icesuite audit` runs it
 - With devkit 1.2.0+ every `icesuite labkit X` is also `icesuite lab X`
 
