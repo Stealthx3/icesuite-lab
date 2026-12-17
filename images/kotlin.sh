@@ -18,5 +18,7 @@ smoke() {
   printf 'fun main() = println("hello")\n' > "$d/src/main/kotlin/Main.kt"
   (cd "$d" && gradle -q --no-daemon run | grep -qx hello); rm -rf "$d"
 }
-[ "${1:-}" = smoke ] && { smoke; exit; }
-smoke && echo "image kotlin: ok ($(java -version 2>&1 | head -1))"
+# run smoke as a plain statement: set -e does not apply inside a function called from an && list
+if [ "${1:-}" = smoke ]; then smoke; exit 0; fi
+smoke
+echo "image kotlin: ok ($(java -version 2>&1 | head -1))"
