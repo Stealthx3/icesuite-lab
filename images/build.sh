@@ -13,6 +13,10 @@ set -a; . ./lab.image.env; set +a
 uri="${LAB_URI:-qemu:///system}"; pool="${LAB_POOL:-VMDisks}"
 role="img-$kind"; guest="lab-icesuite-lab-$role"; out="icesuite-img-$kind-$(date +%Y%m%d).qcow2"
 virsh -q -c "$uri" vol-info --pool "$pool" "$out" >/dev/null 2>&1 && { echo "build: $out already exists; delete it or wait a day" >&2; exit 1; }
+# shellcheck disable=SC1091
+. "$here/../lib/space.sh"
+# the build guest's overlay, then the flattened copy: about twice the image (rust ~8 GB, the others up to ~10)
+space_check "$pool" "$uri" "${IMAGE_EXPECT_GB:-20}" "building the $kind image"
 lab up "$role"
 lab push "$role"
 lab exec -r "$role" "bash images/$kind.sh"

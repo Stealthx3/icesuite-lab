@@ -32,6 +32,11 @@ function icesuite(args, { env = {}, capture = false } = {}) {
 }
 const lab = (args, opts = {}) => icesuite(['lab', ...args], { ...opts, env: { LAB_ENV: 'lab.server.env', ...(opts.env || {}) } });
 const sh = (cmd, args) => spawnSync(cmd, args, { encoding: 'utf8' });
+function spaceCheck(needGb, what) { // lib/space.sh: refuse below the pool's free-space floor
+  const r = spawnSync('bash', ['-c', `. "${path.join(PKG, 'lib', 'space.sh')}" && space_check "$1" "$2" "$3" "$4"`, 'space',
+    process.env.LAB_POOL || 'VMDisks', 'qemu:///system', String(needGb), what], { stdio: 'inherit' });
+  if (r.status !== 0) process.exit(1);
+}
 
 // ---- server ---------------------------------------------------------------------------------------------
 function serverCmd(args) {
@@ -45,6 +50,7 @@ function serverCmd(args) {
   const pick = ids.length ? ids.map((r) => findServer(cfg.servers, r) || die(`no server "${r}" in servers.json`)) : cfg.servers;
   switch (sub) {
     case 'provision':
+      spaceCheck(12, 'creating the server guest (40 GB thin disk; podman images and test media about 12 GB)');
       lab(['up', 'server']); lab(['push', 'server']);
       lab(['exec', '-r', 'server', 'bash servers/server.sh provision']); return;
     case 'up': {

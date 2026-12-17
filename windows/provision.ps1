@@ -5,7 +5,7 @@ param(
   [string]$QtVersion = '6.8.3',
   [string]$Jdk = '21',
   [string]$GradleVersion = '8.14.3',
-  [string[]]$DotnetChannels = @('10.0', '9.0')
+  [string]$DotnetChannels = '10.0,9.0'   # one string: powershell -File turns 10.0,9.0 into numbers
 )
 $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
 $T = 'C:\icesuite-lab\dl'; New-Item -ItemType Directory -Force $T | Out-Null
@@ -29,7 +29,13 @@ if (-not ((Test-Path $vswhere) -and (& $vswhere -products * -requires Microsoft.
 
 Step 'Python (for aqtinstall)'
 if (-not (Test-Path 'C:\Program Files\Python313\python.exe')) {
-  $py = Get-File 'https://www.python.org/ftp/python/3.13.11/python-3.13.11-amd64.exe' "$T\python.exe"
+  # the newest 3.13.x that has a Windows installer
+  $idx = (Invoke-WebRequest -UseBasicParsing 'https://www.python.org/ftp/python/').Links.href | Where-Object { $_ -match '^3\.13\.\d+/$' } |
+    ForEach-Object { [version]$_.TrimEnd('/') } | Sort-Object -Descending
+  $url = $null
+  foreach ($v in $idx) { $u = "https://www.python.org/ftp/python/$v/python-$v-amd64.exe"; try { Invoke-WebRequest -UseBasicParsing -Method Head $u | Out-Null; $url = $u; break } catch {} }
+  if (-not $url) { throw 'no Python 3.13 installer found' }
+  $py = Get-File $url "$T\python.exe"
   Start-Process -Wait $py -ArgumentList '/quiet','InstallAllUsers=1','PrependPath=1','Include_test=0'
 }
 $python = 'C:\Program Files\Python313\python.exe'
@@ -48,7 +54,7 @@ if (-not (Get-ChildItem 'C:\Program Files\Microsoft' -Filter "jdk-$Jdk*" -ErrorA
 }
 if (-not (Test-Path "C:\Gradle\gradle-$GradleVersion\bin\gradle.bat")) {
   $zip = Get-File "https://services.gradle.org/distributions/gradle-$GradleVersion-bin.zip" "$T\gradle.zip"
-  $want = (Invoke-WebRequest -UseBasicParsing "https://services.gradle.org/distributions/gradle-$GradleVersion-bin.zip.sha256").Content.Trim()
+  $want = (Get-Content -Raw (Get-File "https://services.gradle.org/distributions/gradle-$GradleVersion-bin.zip.sha256" "$T\gradle.sha256")).Trim()
   if ((Get-FileHash $zip -Algorithm SHA256).Hash.ToLower() -ne $want) { throw 'Gradle checksum mismatch' }
   Expand-Archive $zip C:\Gradle -Force
 }
@@ -61,9 +67,10 @@ if (-not (Test-Path "$env:USERPROFILE\.cargo\bin\cargo.exe")) {
 }
 Add-Path "$env:USERPROFILE\.cargo\bin"
 
-Step ".NET SDKs ($($DotnetChannels -join ', '))"
+$channels = $DotnetChannels -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ }
+Step ".NET SDKs ($($channels -join ', '))"
 $di = Get-File 'https://dot.net/v1/dotnet-install.ps1' "$T\dotnet-install.ps1"
-foreach ($ch in $DotnetChannels) { & $di -Channel $ch -InstallDir 'C:\Program Files\dotnet' | Out-Null }
+foreach ($ch in $channels) { & $di -Channel $ch -InstallDir 'C:\Program Files\dotnet' | Out-Null }
 Add-Path 'C:\Program Files\dotnet'
 [Environment]::SetEnvironmentVariable('DOTNET_CLI_TELEMETRY_OPTOUT', '1', 'Machine')
 

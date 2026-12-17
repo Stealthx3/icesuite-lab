@@ -2,6 +2,8 @@
 # Prints one line per toolchain, "ok" or "FAIL", and exits 1 if any failed.
 param([string]$QtVersion = '6.8.3')
 $ErrorActionPreference = 'Continue'
+# sshd keeps the PATH it started with: read the current one from the registry
+$env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
 $W = 'C:\icesuite-lab\hello'; Remove-Item -Recurse -Force $W -ErrorAction SilentlyContinue; New-Item -ItemType Directory -Force $W | Out-Null
 $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -products * -latest -property installationPath
 $vcvars = "$vs\VC\Auxiliary\Build\vcvars64.bat"

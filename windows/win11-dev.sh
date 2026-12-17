@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # win11-dev.sh — the IceSuite Windows 11 development guest (WS1), driven from the Linux host.
 # Usage: windows/win11-dev.sh build      create the guest and install Windows unattended (about 30-60 min)
+#        windows/win11-dev.sh finish     resume a build's wait: first logon done, answer-file disc removed
 #        windows/win11-dev.sh provision  install the toolchains over SSH (windows/provision.ps1)
 #        windows/win11-dev.sh check      WS1 gate: each toolchain builds a hello-world (windows/check.ps1)
 #        windows/win11-dev.sh up|down|status|ip|ssh [CMD]|view
@@ -21,6 +22,7 @@ state() { V domstate "$WIN_GUEST" 2>/dev/null | head -1; }
 ip_of() { V domifaddr "$WIN_GUEST" --source lease 2>/dev/null | awk '/ipv4/ {sub(/\/.*/, "", $4); print $4; exit}'; }
 SSH_OPTS=(-o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$STATE/known_hosts" -o ConnectTimeout=5 -o BatchMode=yes -o LogLevel=ERROR)
 gssh() { local ip; ip="$(ip_of)"; [ -n "$ip" ] || die "no address yet (is it running? $(state))"; ssh "${SSH_OPTS[@]}" "$WIN_USER@$ip" "$@"; }
+probe() { local ip; ip="$(ip_of)"; [ -n "$ip" ] && ssh "${SSH_OPTS[@]}" "$WIN_USER@$ip" "$@"; }   # like gssh, never exits
 gscp() { local ip; ip="$(ip_of)"; scp -q "${SSH_OPTS[@]}" "$1" "$WIN_USER@$ip:$2"; }
 
 suite_active() { # IceSuite guests holding memory on either URI (lab-*, argosy-lab-*), never lab-ti-*
@@ -31,10 +33,9 @@ check_cap() {
   local n; n="$(suite_active)"
   (( n < 3 )) || die "guest limit: $n IceSuite guests already active (cap 3, lab-ti-* not counted); shut one down first"
 }
-check_space() {
-  local path free; path="$(V pool-dumpxml "$WIN_POOL" | sed -n 's:.*<path>\(.*\)</path>.*:\1:p')"
-  free="$(df -B1G --output=avail "$path" | tail -1 | tr -d ' ')"
-  (( free >= 40 )) || die "pool $WIN_POOL has ${free} GiB free for its writers; the guest needs about 40 GiB to install and provision (park: owner frees space)"
+check_space() { # installed and provisioned, the thin disk holds about 45 GB
+  # shellcheck disable=SC1091
+  . "$ROOT/lib/space.sh"; space_check "$WIN_POOL" "$WIN_URI" "${WIN_EXPECT_GB:-45}" "building $WIN_GUEST" || exit 1
 }
 wait_for() { # wait_for SECONDS DESCRIPTION COMMAND...
   local secs="$1" what="$2"; shift 2; local end=$((SECONDS + secs))
@@ -50,7 +51,7 @@ cmd_build() {
   check_cap; check_space
   mkdir -p "$STATE"; chmod 700 "$STATE"
   # The lab account's password: random, alphanumeric (safe in XML), kept only in the host's state folder.
-  [ -s "$STATE/password" ] || (umask 077; tr -dc 'A-Za-z0-9' </dev/urandom | head -c 24 > "$STATE/password")
+  [ -s "$STATE/password" ] || (umask 077; head -c 512 /dev/urandom | LC_ALL=C tr -dc 'A-Za-z0-9' | cut -c1-24 > "$STATE/password")
   local tmp; tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' RETURN
   sed -e "s|@@EDITION@@|$WIN_EDITION|; s|@@HOSTNAME@@|$WIN_HOSTNAME|; s|@@USER@@|$WIN_USER|g; s|@@PASSWORD@@|$(cat "$STATE/password")|g" \
     "$ROOT/windows/autounattend.xml.in" > "$tmp/autounattend.xml"
@@ -75,16 +76,21 @@ cmd_build() {
     --noautoconsole --wait 0 >/dev/null
   # Windows Setup boots from the DVD only after a key press at "Press any key to boot from CD": send a few.
   for _ in 1 2 3 4 5; do sleep 3; V send-key "$WIN_GUEST" KEY_ENTER >/dev/null 2>&1 || true; done
+  cmd_finish
+}
+
+cmd_finish() { # wait for setup and first logon, then remove the answer-file disc (it holds the password)
+  local uvol="$WIN_GUEST-unattend.iso"
   say "waiting for setup, first logon and OpenSSH (up to 90 min)"
-  wait_for 5400 "SSH on the guest" gssh 'Test-Path C:\icesuite-lab\firstlogon.done | Where-Object { $_ }'
-  # The answer-file disc holds the password: detach and delete it now.
-  V change-media "$WIN_GUEST" "$(V domblklist "$WIN_GUEST" | awk -v v="$uvol" '$2 ~ v {print $1}')" --eject --config --live >/dev/null 2>&1 || true
+  wait_for 5400 "SSH on the guest" probe 'if (Test-Path C:\icesuite-lab\firstlogon.done) { exit 0 } else { exit 1 }'
+  local dev; dev="$(V domblklist "$WIN_GUEST" | awk -v v="$uvol" '$2 ~ v {print $1}')"
+  [ -z "$dev" ] || V change-media "$WIN_GUEST" "$dev" --eject --config --live >/dev/null 2>&1 || true
   V vol-delete --pool "$WIN_POOL" "$uvol" >/dev/null 2>&1 || true
   say "built: $(gssh '(Get-CimInstance Win32_OperatingSystem).Caption')"
 }
 
 cmd_provision() {
-  local args=(-QtVersion "$WIN_QT_VERSION" -Jdk "$WIN_JDK" -GradleVersion "$WIN_GRADLE_VERSION" -DotnetChannels "$(echo "$WIN_DOTNET_CHANNELS" | tr ' ' ',')")
+  local args=(-QtVersion "$WIN_QT_VERSION" -Jdk "$WIN_JDK" -GradleVersion "$WIN_GRADLE_VERSION" -DotnetChannels "'$(echo "$WIN_DOTNET_CHANNELS" | tr ' ' ',')'")
   gssh 'New-Item -ItemType Directory -Force C:\icesuite-lab | Out-Null'
   gscp "$ROOT/windows/provision.ps1" 'C:/icesuite-lab/provision.ps1'
   gssh "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\icesuite-lab\\provision.ps1 ${args[*]}"
@@ -105,7 +111,8 @@ cmd_up() {
 cmd_down() {
   exists || return 0
   [ "$(state)" = "shut off" ] && { say "already shut off"; return; }
-  V shutdown "$WIN_GUEST" >/dev/null
+  # Windows often ignores the ACPI power button with a user logged on: ask it over SSH first
+  probe 'shutdown /s /t 0 /f /d p:0:0' >/dev/null 2>&1 || V shutdown "$WIN_GUEST" >/dev/null
   for _ in $(seq 60); do [ "$(state)" = "shut off" ] && { say "shut off"; return; }; sleep 5; done
   die "still $(state) after 5 min; check it in Virtual Machine Manager"
 }
@@ -122,6 +129,7 @@ cmd_destroy() {
 c="${1:-status}"; shift || true
 case "$c" in
   build) cmd_build ;;
+  finish) cmd_finish ;;
   provision) cmd_provision ;;
   check) cmd_check ;;
   up) cmd_up ;;
