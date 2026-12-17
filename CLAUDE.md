@@ -7,8 +7,13 @@ changing anything. The binding plan is `plan/components/lab.md` in the IceSuite 
 
 ## Standards in force
 
-Vendored under `docs/standards/`: VM Lab (v1.4), PII Redaction (v1), Repo Structure (v1.1), Token & Usage
-Optimization (v1.3), Progress Bar (v1.1).
+These ai-assets standards apply, vendored under `docs/standards/`:
+
+- `docs/standards/VM-LAB-STANDARD.md` (v1.4)
+- `docs/standards/PII-REDACTION-STANDARD.md` (v1)
+- `docs/standards/REPO-STRUCTURE-STANDARD.md` (v1.1)
+- `docs/standards/TOKEN-USAGE-OPTIMIZATION-STANDARD.md` (v1.3): routing and agents in `docs/USAGE-PLAN.md`
+- `docs/standards/PROGRESS-BAR-STANDARD.md` (v1.1)
 
 ## Rules
 

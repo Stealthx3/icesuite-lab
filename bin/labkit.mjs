@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // icesuite labkit — icesuite-lab's commands, as an icesuite-devkit plug-in.
-// The lab plan names these `icesuite lab image|server|…`; devkit's built-in `lab` command wins over a
-// plug-in's, so they ship as `icesuite labkit …` until devkit forwards unknown `lab` subcommands (docs/PLAN.md).
+// devkit 1.2.0+ forwards `icesuite lab server|image|win|guests …` here (package.json → icesuite.lab), and
+// `icesuite audit` runs `guests --json`. `icesuite labkit …` keeps working for devkit 1.1.0 and earlier.
 //
 //   icesuite labkit server provision|up [id…]|down [id…]|status|ports|url ID|reset [id…] [--port ID=PORT]
 //   icesuite labkit image list | build KIND
@@ -25,7 +25,7 @@ function icesuite(args, { env = {}, capture = false } = {}) {
   const [cmd, pre] = devkit ? [process.execPath, [path.join(devkit, 'bin', 'icesuite.mjs')]] : ['icesuite', []];
   const r = spawnSync(cmd, [...pre, ...args], {
     cwd: ROOT, encoding: 'utf8', stdio: capture ? ['ignore', 'pipe', 'inherit'] : 'inherit',
-    env: { ...process.env, LAB_MAX_GUESTS_IGNORE: process.env.LAB_MAX_GUESTS_IGNORE || 'lab-ti-*', ...env },
+    env: { ...process.env, ...env },   // machine.json lab.maxGuestsIgnore leaves other projects' guests out of the cap
   });
   if (r.status !== 0) die(`icesuite ${args.join(' ')} failed (exit ${r.status})`, r.status || 1);
   return capture ? r.stdout : '';
@@ -141,7 +141,8 @@ function guestsCmd(args) {
   const f = findings(guests, pool, { max });
   if (args.includes('--json')) console.log(JSON.stringify({ findings: f }, null, 1));
   else process.stdout.write(toMarkdown(f).replace(ppath || '\0', `<${poolName}>`));
-  process.exit(f.some((x) => x.level === 'fail') ? 1 : 0);
+  // --json is read by `icesuite audit`, which judges the levels itself; plain output exits 1 on a failure
+  process.exit(!args.includes('--json') && f.some((x) => x.level === 'fail') ? 1 : 0);
 }
 
 const [cmd, ...rest] = process.argv.slice(2);
