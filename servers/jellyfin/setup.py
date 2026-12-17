@@ -178,9 +178,10 @@ def main():
         if sc["name"] not in c:
             c[sc["name"]] = {"user": "icefin", "password": secrets.token_urlsafe(18)}
             os.makedirs(HOME, exist_ok=True)
-            with open(CREDS, "w") as f:
+            fd = os.open(CREDS, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)   # never readable by others, not even briefly
+            os.fchmod(fd, 0o600)
+            with os.fdopen(fd, "w") as f:
                 json.dump(c, f, indent=1)
-            os.chmod(CREDS, 0o600)
         version = wizard(s, c[sc["name"]])
         libraries(s)
         repositories(s, cfg["repositories"])
