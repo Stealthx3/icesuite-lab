@@ -29,7 +29,7 @@ every IceSuite project is built and tested.
 
 ## Use
 
-List it in a project's `.icesuite.json` → `plugins`, then:
+List it in a project's `.icesuite.json` → `plugins`, and make it findable to devkit (below), then:
 
 ```sh
 icesuite labkit server up jellyfin@12      # start (or reuse) the server guest and the server
@@ -39,7 +39,16 @@ icesuite labkit win build                  # the Windows 11 development guest
 icesuite labkit guests                     # lab findings for the audit
 ```
 
-`labkit` becomes `icesuite lab …` once devkit forwards its `lab` subcommands to plug-ins.
+With devkit 1.2.0 or later every `icesuite labkit X` is also `icesuite lab X`.
+
+**How devkit finds this plug-in.** devkit looks for plug-in packages, first match wins, in `$ICESUITE_PLUGIN_PATH`
+(colon-separated folders), the repository's `node_modules`, the `node_modules` devkit is installed in, and npm's
+global folder. It does not read `machine.json`. Until the plug-in is installed from npm, point devkit at a
+checkout: `ICESUITE_PLUGIN_PATH=<this checkout> icesuite labkit …`. Without that, devkit says
+`unknown command "labkit"`.
+
+**Always works**, with no devkit and nothing on PATH, from this checkout: `node bin/labkit.mjs <command>`, for
+example `node bin/labkit.mjs qemu status`.
 
 ## Documentation
 
