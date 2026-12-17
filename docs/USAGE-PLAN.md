@@ -21,9 +21,10 @@ Project default effort (`.claude/settings.json` → `effortLevel`): medium
 | Tool | Path | Scope | Replaces |
 |---|---|---|---|
 | labkit | bin/labkit.mjs | shared | each project's own server, image and guest-count scripts |
+| image smoke | `icesuite labkit image smoke KIND` (images/verify.sh) | shared | booting a fresh guest from a new image and running its smoke check by hand |
 | space floor | lib/space.sh | project | checking the lab drive by hand before a build |
 | win11-dev | windows/win11-dev.sh | shared | building and driving a Windows guest by hand |
-Candidates to watch: guest boot-and-smoke check for a new image (done by hand once, 17 Dec)
+Candidates to watch: none
 
 ## Pacing (D)
 One session per 5-hour window (§6.1); no back-to-back L sessions; long builds run in the background.
@@ -41,6 +42,7 @@ One session per 5-hour window (§6.1); no back-to-back L sessions; long builds r
 
 ## Log
 - 2026-12-17 — created; default effort medium; no slides this session.
+- 2026-12-17 — new tool: `image smoke` (images/verify.sh), after the boot-and-smoke check was done by hand once; used for all five images.
 
 ## Handoff
 17 Dec, evening: P0 gate passed (five 14 GiB images verified; AudioCaps on the rust image: PASS), WS1 gate passed,

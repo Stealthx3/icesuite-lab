@@ -37,7 +37,7 @@ is large (12 GB of memory), so never leave it running.
 ## Commands
 
 - Tests: `icesuite lab run 'npm test 2>&1 | tail -n 30'`
-- Image: `icesuite labkit image build rust`
+- Image: `icesuite labkit image build rust`, then `icesuite labkit image smoke rust` (a fresh guest from the newest rust image runs its smoke check)
 - Servers: `icesuite labkit server up jellyfin@12`, then `icesuite labkit server url jellyfin@12`
 - Windows: `icesuite labkit win build`, `win provision`, `win check`, `win up`, `win down`
 - Audit: `icesuite labkit guests` (or `--json`); with devkit 1.2.0+ also `icesuite lab guests`, and `icesuite audit` runs it
