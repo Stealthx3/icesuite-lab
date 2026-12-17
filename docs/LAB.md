@@ -37,6 +37,17 @@ is large (12 GB of memory), so never leave it running.
 
 ## Commands
 
+**Running them.** The forms below say `icesuite labkit …`. They need devkit on PATH and this plug-in findable:
+`export ICESUITE_PLUGIN_PATH=<this checkout>` (devkit looks there, in `node_modules` and in npm's global folder,
+never in `machine.json`). Where `icesuite` isn't on PATH, use `node <devkit checkout>/bin/icesuite.mjs` instead. The
+form that always works, from this checkout, is `node bin/labkit.mjs <command>` (`node bin/labkit.mjs qemu status`).
+
+**Owner steps** (they need the host's sudo):
+- Install the IceSuite QEMU: `node bin/labkit.mjs qemu install`, or directly
+  `sudo apt-get install -y --reinstall ~/.local/state/icesuite-lab/qemu/icesuite-qemu_*.deb`. Check it with
+  `node bin/labkit.mjs qemu check` (or `bash qemu/check.sh`).
+- Remove it: `node bin/labkit.mjs qemu remove`, or directly `sudo apt-get remove -y icesuite-qemu`.
+
 - Tests: `icesuite lab run 'npm test 2>&1 | tail -n 30'`
 - Image: `icesuite labkit image build rust`, then `icesuite labkit image smoke rust` (a fresh guest from the newest rust image runs its smoke check)
 - Servers: `icesuite labkit server up jellyfin@12`, then `icesuite labkit server url jellyfin@12`

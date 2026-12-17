@@ -5,8 +5,8 @@
   "additionalProperties": false,
   "properties": {
     "servers": { "type": "string", "description": "servers.json to use (default: the plug-in's own)" },
-    "images": { "type": "array", "items": { "type": "string", "enum": ["rust", "qt", "kotlin", "dotnet", "web"] } },
-    "image": { "type": "string", "enum": ["rust", "qt", "kotlin", "dotnet", "web"], "description": "the base image this project's guests use" },
+    "images": { "type": "array", "items": { "type": "string", "enum": ["rust", "qt", "kotlin", "dotnet", "web", "hw"] } },
+    "image": { "type": "string", "enum": ["rust", "qt", "kotlin", "dotnet", "web", "hw"], "description": "the base image this project's guests use" },
     "windows": {
       "type": "object", "additionalProperties": false,
       "properties": { "guest": { "type": "string" }, "env": { "type": "string" } }

@@ -15,7 +15,7 @@
   "plugins": { "icesuite-lab": "0.1.0" },
   "labkit": {
     "servers": "servers/servers.json",
-    "images": ["rust", "qt", "kotlin", "dotnet", "web"],
+    "images": ["rust", "qt", "kotlin", "dotnet", "web", "hw"],
     "windows": { "guest": "lab-icesuite-lab-win11dev", "env": "windows/win11-dev.env" }
   }
 }

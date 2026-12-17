@@ -582,6 +582,7 @@ function qemuCmd(args) {
     }
     case 'install': {   // on this host: beside the system QEMU, under /opt/icesuite-qemu
       const deb = args[1] ? path.resolve(args[1]) : (debs().length ? path.join(dir, debs().pop()) : die('no package built yet (icesuite lab qemu build)'));
+      console.log(`qemu: sudo apt-get install -y --reinstall ${deb.replace(os.homedir(), '~')}   (this is the whole install; run it yourself if sudo can't ask here)`);
       process.exit(run('sudo', ['apt-get', 'install', '-y', '--reinstall', deb]));
     }
     case 'remove': process.exit(run('sudo', ['apt-get', 'remove', '-y', 'icesuite-qemu']));
