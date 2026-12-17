@@ -20,6 +20,7 @@ rootless podman; the Windows guest is a full VM by nature.
 | `lab-icesuite-lab-main` | `lab.env` | main | Node tests, shellcheck, PII scan |
 | `lab-icesuite-lab-server` | `lab.server.env` | server | The shared test servers for every project on this host (`icesuite labkit server`) |
 | `lab-icesuite-lab-img-<kind>` | `lab.image.env` | img-<kind> | Short-lived: builds one base image, then is destroyed (`images/build.sh`) |
+| `lab-icesuite-lab-verify-<kind>` | `.lab/verify-<kind>.env` | verify-<kind> | Short-lived: boots a built image and runs its smoke check (`images/verify.sh`) |
 | `lab-icesuite-lab-win11dev` | `windows/win11-dev.env` | — | The Windows 11 development guest (WS1), `windows/win11-dev.sh` |
 
 At most 3 IceSuite guests run at once on the host, across every session, counting both
@@ -70,4 +71,11 @@ is large (12 GB of memory), so never leave it running.
   Rust 1.100.1 (x86_64-pc-windows-msvc), .NET SDK 10.0.405 and 9.0.321. WS1 gate (`win check`): msvc, qt6,
   jdk+gradle, rust-msvc and dotnet all ok. Disk: 28 GiB used of an 80 GB thin cap. Windows ignores the
   ACPI power button with a user logged on, so `win down` shuts it down over SSH. Shut off after the gate.
+- 2026-12-17: all five images rebuilt at a 14 GiB virtual size (project guests need `LAB_DISK_GB` ≥ 14) and
+  verified in fresh guests (`images/verify.sh`); added to this machine's bases as rust, qt, kotlin, dotnet, web.
+  AudioCaps' gate passed on a scratch clone on the rust image (`docs/gates/P0.md`).
+- 2026-12-17: server guest now also runs RomM 5.5.2 (:8080) and Grimmory v3.6.0 (:6060), each a podman pod
+  with its own MariaDB, set up unattended (admin `lab`, password only in the guest's `~/servers/creds.json`),
+  seeded with generated cartridges and books. Containers use `--restart=always` with the user's
+  `podman-restart` service, so all four servers return after a reboot (tested). Shut down after the unit.
 

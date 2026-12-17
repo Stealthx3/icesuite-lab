@@ -8,4 +8,6 @@
 - Windows: the Windows 11 development guest (UEFI, Secure Boot, TPM 2.0, unattended) and its toolchains.
 - Built 17 Dec: the server guest (Jellyfin 12.4 :8096, 10.11 :18096), the Rust image, and the Windows 11 guest (WS1 gate passed).
 - A 40 GB free-space floor before every build (`lib/space.sh`).
+- Images: all five built at a 14 GiB virtual size and verified in fresh guests (`images/verify.sh`); AudioCaps' gate passes on the Rust image.
+- Servers: RomM 5.5.2 and Grimmory v3.6.0 as pods with their own MariaDB, set up unattended with generated seeds; every server survives a guest reboot.
 - Audit: `icesuite labkit guests` reports the guest cap, paused guests, disks outside the pool and pool space.

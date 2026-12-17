@@ -15,10 +15,11 @@ build now checks a 40 GB free-space floor first (`lib/space.sh`).
 - [x] **0.1** Repository with MIT (tooling) and GPL-2.0-or-later (`qemu/`), README, decision log, changelog, VM Lab Standard v1.4 vendored
 - [x] **0.2** `.icesuite.json` pinning devkit 1.1.0; the `labkit` section and its schema; a devkit plug-in adding `icesuite labkit`
 - [x] **0.3** Build scripts for the five Linux base images (Rust library, Qt app, Kotlin app, .NET plug-in, web stack), each with a smoke check
-- [x] **0.4** The Rust image built from its script and handed to InputCaps (`icesuite-img-rust-20261217`, base `rust`)
-- [ ] **0.5** The other four images built from their scripts (22 Dec)
-- [ ] **0.6** devkit forwards `icesuite lab image|hw|server|…` to this plug-in, so `labkit` becomes `lab` (devkit request, sent 17 Dec)
-- [ ] **0.7** Gate: each image builds from its script on the workstation, and AudioCaps' guest rebuilt from the Rust image passes its own gates (23 Dec)
+- [x] **0.4** The Rust image built from its script (`icesuite-img-rust-20261217`, base `rust`); offered to InputCaps, which keeps its generic-kernel guest
+- [x] **0.5** The other four images built from their scripts; every image boots a fresh guest and passes its smoke check (`images/verify.sh`)
+- [x] **0.6** devkit forwards `icesuite lab image|hw|server|…` to this plug-in, so `labkit` becomes `lab` (devkit 1.2.0, devkit#26; this plug-in declares them since #3)
+- [ ] **0.7** Gate: each image builds from its script on the workstation, and AudioCaps' guest rebuilt from the Rust image passes its own gates. Passed 17 Dec (`docs/gates/P0.md`), waiting for the owner's acceptance
+- [ ] **0.8** Later, if wanted: a hardware-test variant of the rust image with Debian's generic kernel (rc-loopback, vivid) and input tools, for InputCaps
 
 ## Phase W — The Windows 11 development guest, WS1 (17–22 Dec)
 - [x] **W.1** Build script: UEFI with Secure Boot, a TPM 2.0, unattended install from Microsoft's official ISO, OpenSSH, driven from the host
@@ -31,13 +32,13 @@ build now checks a 40 GB free-space floor first (`lib/space.sh`).
 - [x] **2.1** The shared server guest's scripts: Jellyfin 12.4 and 10.11 in rootless podman, seeded test media, plug-ins (copied from IceFin Player)
 - [x] **2.2** Port check and remapping with one address map: `server up`, `server ports`, `server url jellyfin@12`, `--port`
 - [x] **2.3** The server guest up with Jellyfin 12.x for IceTube and the release session's plug-in channel (12.4 on :8096, 10.11 remapped to :18096)
-- [ ] **2.4** RomM and Grimmory with seeded homebrew ROMs and public-domain books (28 Dec)
+- [x] **2.4** RomM 5.5.2 and Grimmory v3.6.0 with generated test cartridges and books, set up unattended; all four servers come back after a guest reboot
 - [ ] **2.5** `hw play` and the living-room, Deck and desk scenarios (3 Jan)
 - [ ] **2.6** Gate: IceFin Player's lab matrix passes against the shared server guest; each standard scenario's timeline matches (3 Jan)
 
 ## Phase A — Audit pieces for the Phase 2 workspace audit (17–23 Dec)
 - [x] **A.1** `icesuite labkit guests`: every lab guest on both URIs, the 3-guest cap (IceSuite only), guests paused on an error, disks outside the lab pool, pool space; Markdown or JSON in devkit's audit levels
-- [ ] **A.2** devkit's `icesuite audit` runs plug-in checks (devkit request), so the lab findings join the one report (23 Dec)
+- [x] **A.2** devkit's `icesuite audit` runs plug-in checks (devkit 1.2.0), so the lab findings join the one report
 
 ## Phase 1 — Kit and QEMU package (28 Dec – 3 Jan)
 - [ ] **1.1** The 45 sink profiles moved, plus eARC, ARC and UAC2; display and controller profiles; the conformity check
