@@ -1,0 +1,23 @@
+{
+  "name": "icesuite-lab",
+  "version": "0.1.0",
+  "description": "IceSuite's virtual lab as an icesuite-devkit plug-in: base images, the Windows development guest, test servers with port remapping, the virtual hardware kit, the IceSuite QEMU, the QA crawler and the library harness.",
+  "license": "MIT",
+  "author": "Stealthx3",
+  "homepage": "https://github.com/Stealthx3/icesuite-lab#readme",
+  "repository": { "type": "git", "url": "git+https://github.com/Stealthx3/icesuite-lab.git" },
+  "bugs": { "url": "https://github.com/Stealthx3/icesuite-lab/issues" },
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "bin": { "icesuite-labkit": "bin/labkit.mjs" },
+  "icesuite": {
+    "commands": { "labkit": "bin/labkit.mjs" },
+    "sections": { "labkit": "schemas/labkit.schema.json" }
+  },
+  "files": ["bin/", "lib/", "schemas/", "images/", "servers/", "windows/", "profiles/", "scenarios/", "docs/CHANGELOG.md", "LICENSE", "README.md"],
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "lint:sh": "shellcheck --severity=warning images/*.sh servers/*.sh servers/jellyfin/*.sh windows/*.sh",
+    "pii": "icesuite pii scan"
+  }
+}

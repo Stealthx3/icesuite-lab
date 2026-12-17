@@ -1,0 +1,20 @@
+{
+  "publicIdentity": {
+    "name": "Stealthx3",
+    "handle": "Stealthx3",
+    "email": "6005279+Stealthx3@users.noreply.github.com"
+  },
+  "allow": [
+    "and",
+    "Stealthx3",
+    "c:a:0",
+    "c:a:1",
+    "0.0.1.0",
+    "test@example.invalid",
+    "AuthenticateByName",
+    "Me"
+  ],
+  "skip": [
+    "qemu/COPYING"
+  ]
+}
