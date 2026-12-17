@@ -17,5 +17,6 @@
 - QEMU: the IceSuite QEMU package (QEMU 10.0.6 with `hda-hdmi-sink`, under `/opt/icesuite-qemu`), built in a clean guest; `icesuite lab qemu build|install|remove|check|status`.
 - Images: `hw`, a base for hardware tests: Debian's generic kernel as the default (DRM, uinput, vivid, rc-loopback) and the input and video tools; registered as base `hw`.
 - Scenarios: `icesuite lab hw play` and the living-room, Deck and desk scenarios at layers 1–2 (display unplug and replug, pads, stock USB keyboard and mouse hot-plug), with replay checking; a 1280x800 panel display profile.
+- Layer 3: `icesuite lab hw av` (the guest on the IceSuite QEMU with the HDMI sink), sink profiles attached over QMP and checked in the guest, `hw sinks` (47/47), audio in scenarios; the living room with its receiver.
 - Docs: how devkit finds this plug-in (`ICESUITE_PLUGIN_PATH`), `node bin/labkit.mjs` as the form that always works, and the direct `apt-get` lines for the owner's QEMU install; `hw` in the labkit schema's image list.
 - Audit: `icesuite labkit guests` reports the guest cap, paused guests, disks outside the pool and pool space.

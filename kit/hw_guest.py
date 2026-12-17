@@ -6,6 +6,7 @@
   hw_guest.py pad-verify PROFILE.json               wait for the pad to appear; print what the kernel made of it
   hw_guest.py status                                overrides in place and pads running
   hw_guest.py display-off|display-on [CONNECTOR]    force the connector disconnected (a TV off at the wall), or back
+  hw_guest.py eld-verify PROFILE.json              the HDMI sink's ELD as the kernel reads it (/proc/asound) against an audio profile
   hw_guest.py snapshot                              JSON: the display (connected, preferred mode, HDR) and the input devices
   hw_guest.py need drm|uhid|uinput                  can this guest's kernel take it? (exit 1 with the reason)
 
@@ -109,6 +110,57 @@ def edid_hdr(edid):
     return False
 
 
+def proc_elds():
+    """Every HDMI pin's ELD as the kernel prints it: [{field: value}], sads as (coding, channels, rates)."""
+    out = []
+    for path in sorted(glob.glob("/proc/asound/card*/eld#*")):
+        f, sads = {}, {}
+        for ln in open(path).read().splitlines():
+            k, _, v = ln.partition("\t")
+            v = v.strip()
+            m = k.startswith("sad") and k[3:].split("_", 1)
+            if m and m[0].isdigit():
+                sads.setdefault(int(m[0]), {})[m[1]] = v
+            else:
+                f[k.strip()] = v
+        f["sads"] = sorted((int(d["coding_type"].split("]")[0].strip("["), 16), int(d["channels"]),
+                            tuple(sorted(int(r) for r in d.get("rates", "").split("]", 1)[-1].split())))
+                           for d in sads.values() if "coding_type" in d)
+        f["path"] = path
+        out.append(f)
+    return out
+
+
+def eld_verify(path):
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import eld   # copied beside this script by `hw attach`
+    p = json.load(open(path))
+    for _ in range(20):
+        elds = [e for e in proc_elds() if e.get("monitor_present") == "1"] if p.get("eld_valid", True) else proc_elds()
+        if elds:
+            break
+        time.sleep(0.5)
+    if not elds:
+        print("FAIL no HDMI pin reports a monitor (/proc/asound/card*/eld#*)")
+        return 1
+    e = elds[0]
+    if not p.get("eld_valid", True):
+        ok = e.get("eld_valid") == "0"
+        print(f"{'ok  ' if ok else 'FAIL'} {e['path']}: eld_valid {e.get('eld_valid')} (standby: 0)")
+        return 0 if ok else 1
+    want = sorted((eld.CODING[x["codec"]], int(x["channels"]), tuple(sorted(int(r) for r in x["rates"]))) for x in p["sads"])
+    fails = []
+    if e.get("eld_valid") != "1":
+        fails.append(f"eld_valid {e.get('eld_valid')}")
+    if e.get("monitor_name") != p["monitor_name"]:
+        fails.append(f"monitor_name {e.get('monitor_name')!r} != {p['monitor_name']!r}")
+    if e["sads"] != want:
+        fails.append(f"short audio descriptors {e['sads']} != {want}")
+    print(f"{'ok  ' if not fails else 'FAIL'} {e['path']}: {p['monitor_name']}, {len(want)} SADs"
+          + ("" if not fails else ": " + "; ".join(fails)))
+    return 0 if not fails else 1
+
+
 def snapshot():
     st = {"display": None, "ids": [], "inputs": []}
     conns = sorted(glob.glob("/sys/class/drm/card*-Virtual-*"))
@@ -131,6 +183,8 @@ def snapshot():
         _bus, v, p = os.path.basename(d).split(".")[0].split(":")
         ids.add(f"{v.lower()}:{p.lower()}")
     st["ids"], st["inputs"] = sorted(ids), sorted(names)
+    elds = [e for e in proc_elds() if e.get("monitor_present") == "1" and e.get("eld_valid") == "1"]
+    st["audio"] = elds[0].get("monitor_name") if elds else None
     print(json.dumps(st))
     return 0
 
@@ -200,6 +254,8 @@ def main(a):
         return need(a[1])
     if a[:1] in (["display-off"], ["display-on"]) and len(a) in (1, 2):
         return display_force(a[0] == "display-on", *a[1:])
+    if a[:1] == ["eld-verify"] and len(a) == 2:
+        return eld_verify(a[1])
     if a == ["snapshot"]:
         return snapshot()
     if a == ["status"]:

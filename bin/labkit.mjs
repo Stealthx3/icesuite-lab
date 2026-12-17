@@ -9,7 +9,7 @@
 //   icesuite labkit guests [--json] [--max 3]
 //   icesuite labkit qemu build | install [DEB] | remove | check | status
 //   icesuite labkit hw list [GUEST] | attach GUEST PROFILE [--layer 1|2] | detach GUEST [PROFILE]   (--uri URI)
-//   icesuite labkit hw play GUEST SCENARIO [--speed N] [--repeat N] [--out FILE]
+//   icesuite labkit hw play GUEST SCENARIO [--speed N] [--repeat N] [--out FILE] | hw av up|down|status|destroy | hw sinks
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -156,6 +156,7 @@ function guestsCmd(args) {
       guests.push({ uri, ...g, reason, disks });
     }
   }
+  if (avPid()) guests.push({ uri: 'plain QEMU', name: AV, state: 'running', reason: '', disks: [] });
   let pool = null;
   const poolName = process.env.LAB_POOL || 'VMDisks';
   const px = sh('virsh', ['-c', 'qemu:///system', 'pool-dumpxml', poolName]).stdout;
@@ -189,8 +190,145 @@ function guestSsh(uri, g) {
   return { run, put };
 }
 
+// ---- hw av: the layer-3 guest (the IceSuite QEMU with the HDMI sink) ----------------------------------------
+// libvirt can't run /opt/icesuite-qemu here (the host's AppArmor lets its daemon execute only the system QEMU),
+// so this guest is a plain QEMU process run as the user, as IceFin Player's Virtual AV tier runs it. It boots the
+// newest hw image (Debian's generic kernel: the cloud kernel has no sound drivers) through a user-readable copy,
+// its overlay lives in the lab pool, and it counts toward the 3-guest cap.
+const AV = 'lab-icesuite-lab-av';
+const AV_PORT = Number(process.env.ICESUITE_AV_PORT || 22222);
+const avDir = () => path.join(STATE, 'av');
+const avQemu = '/opt/icesuite-qemu/bin/qemu-system-x86_64';
+function avPid() {
+  try {
+    const pid = Number(fs.readFileSync(path.join(avDir(), 'pid'), 'utf8'));
+    process.kill(pid, 0);
+    return pid;
+  } catch { return null; }
+}
+function qmp(command, args) {
+  const r = spawnSync('python3', [path.join(PKG, 'kit', 'qmp.py'), path.join(avDir(), 'qmp.sock'), command, ...(args ? [JSON.stringify(args)] : [])], { encoding: 'utf8' });
+  if (r.status !== 0) die(`QMP ${command}: ${(r.stderr || '').trim()}`);
+  return JSON.parse(r.stdout || 'null');
+}
+function poolPath(pool) {
+  return (sh('virsh', ['-c', 'qemu:///system', 'pool-dumpxml', pool]).stdout.match(/<path>([^<]+)<\/path>/) || [])[1] || die(`no pool ${pool}`);
+}
+function suiteGuestsRunning() {
+  let n = 0;
+  for (const uri of ['qemu:///system', 'qemu:///session']) {
+    const l = sh('virsh', ['-c', uri, 'list', '--all']);
+    if (l.status === 0) n += parseList(l.stdout).filter((g) => g.state === 'running' && /^(lab-|argosy-lab-)/.test(g.name) && !g.name.startsWith('lab-ti-')).length;
+  }
+  return n;
+}
+function avSsh() {
+  const key = (process.env.LAB_SSH_KEY || path.join(os.homedir(), '.ssh', 'id_ed25519.pub')).replace(/\.pub$/, '');
+  const o = ['-i', key, '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null', '-o', 'LogLevel=ERROR', '-o', 'ConnectTimeout=5'];
+  const at = `${process.env.LAB_USER || 'lab'}@127.0.0.1`;
+  const run = (cmd, { quiet = false } = {}) => {
+    const r = spawnSync('ssh', [...o, '-p', String(AV_PORT), at, cmd], { encoding: 'utf8', stdio: ['ignore', 'pipe', quiet ? 'ignore' : 'inherit'] });
+    if (!quiet) process.stdout.write(r.stdout);
+    return r;
+  };
+  const put = (files) => {
+    run('mkdir -p /var/tmp/icesuite-hw', { quiet: true });
+    const r = spawnSync('scp', [...o, '-P', String(AV_PORT), '-q', ...files, `${at}:/var/tmp/icesuite-hw/`], { stdio: 'inherit' });
+    if (r.status !== 0) die('copying the kit into the guest failed');
+  };
+  return { run, put };
+}
+function avCmd(args) {
+  const sub = args[0] || 'status';
+  const dir = avDir();
+  const pool = process.env.LAB_POOL || 'VMDisks';
+  const disk = () => path.join(poolPath(pool), `${AV}.qcow2`);
+  if (sub === 'status') {
+    const pid = avPid();
+    console.log(`${AV}: ${pid ? `running (pid ${pid}, ssh 127.0.0.1:${AV_PORT})` : 'not running'}; disk ${fs.existsSync(disk()) ? 'present' : 'none'}`);
+    if (pid) console.log(`  sink: connected=${qmp('qom-get', { path: '/machine/peripheral/sink', property: 'connected' })}`);
+    return;
+  }
+  if (sub === 'up') {
+    if (avPid()) { console.log(`hw av: ${AV} already running`); return; }
+    if (!fs.existsSync(avQemu)) die(`no IceSuite QEMU at ${avQemu} (docs/LAB.md, "Owner steps")`);
+    const n = suiteGuestsRunning();
+    if (n >= 3) die(`${n} IceSuite guests already running (cap 3, both URIs; lab-ti-* not counted): shut one down first`);
+    fs.mkdirSync(path.join(dir, 'capture'), { recursive: true });
+    const pp = poolPath(pool);
+    if (!fs.existsSync(disk())) {
+      spaceCheck(6, `creating ${AV} (a user-readable copy of the hw image, about 2.5 GB, and an overlay)`);
+      const vol = sh('virsh', ['-q', '-c', 'qemu:///system', 'vol-list', pool]).stdout.split('\n').map((x) => x.trim().split(/\s+/)[0])
+        .filter((v) => /^icesuite-img-hw-\d{8}\.qcow2$/.test(v)).sort().pop() || die('no icesuite-img-hw-<date>.qcow2: image build hw first');
+      // the system pool's images belong to libvirt-qemu (mode 600): a plain QEMU needs its own readable copy
+      const copy = path.join(pp, vol.replace('icesuite-img-', 'icesuite-session-'));
+      if (!fs.existsSync(copy)) {
+        if (sh('virsh', ['-c', 'qemu:///system', 'vol-download', '--pool', pool, vol, copy]).status !== 0) die(`copying ${vol} failed`);
+        fs.chmodSync(copy, 0o444);
+      }
+      if (sh('qemu-img', ['create', '-q', '-f', 'qcow2', '-F', 'qcow2', '-b', copy, disk(), '14G']).status !== 0) die('creating the overlay failed');
+      const key = fs.readFileSync(process.env.LAB_SSH_KEY || path.join(os.homedir(), '.ssh', 'id_ed25519.pub'), 'utf8').trim();
+      const seed = path.join(dir, 'seed');
+      fs.mkdirSync(seed, { recursive: true });
+      fs.writeFileSync(path.join(seed, 'user-data'), `#cloud-config\nhostname: ${AV}\nusers:\n  - name: lab\n    sudo: ALL=(ALL) NOPASSWD:ALL\n    shell: /bin/bash\n    ssh_authorized_keys:\n      - ${key}\n`);
+      fs.writeFileSync(path.join(seed, 'meta-data'), `instance-id: ${AV}\nlocal-hostname: ${AV}\n`);
+      if (sh('genisoimage', ['-quiet', '-output', path.join(dir, 'seed.iso'), '-volid', 'cidata', '-joliet', '-rock', path.join(seed, 'user-data'), path.join(seed, 'meta-data')]).status !== 0) die('genisoimage failed');
+    }
+    const r = spawnSync(avQemu, ['-name', `${AV},process=${AV}`, '-enable-kvm', '-cpu', 'host', '-m', '4096', '-smp', '4',
+      '-display', 'none', '-serial', `file:${path.join(dir, 'serial.log')}`, '-daemonize', '-pidfile', path.join(dir, 'pid'),
+      '-qmp', `unix:${path.join(dir, 'qmp.sock')},server=on,wait=off`,
+      '-drive', `file=${disk()},if=virtio`, '-drive', `file=${path.join(dir, 'seed.iso')},media=cdrom,readonly=on`,
+      '-nic', `user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:${AV_PORT}-:22`, '-device', 'virtio-vga',
+      '-device', 'ich9-intel-hda,id=hda',
+      '-device', `hda-hdmi-sink,id=sink,bus=hda.0,connected=off,capture=${path.join(dir, 'capture')}`], { encoding: 'utf8' });
+    if (r.status !== 0) die(`QEMU did not start: ${(r.stderr || '').trim()}`);
+    const g = avSsh();
+    for (let i = 0; i < 60; i++) {
+      if (g.run('true', { quiet: true }).status === 0) { console.log(`hw av: ${AV} up (ssh 127.0.0.1:${AV_PORT}; the sink disconnected until hw attach)`); return; }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 3000);
+    }
+    die(`${AV} started but ssh did not answer (${path.join(dir, 'serial.log').replace(os.homedir(), '~')})`);
+  }
+  if (sub === 'down') {
+    const pid = avPid();
+    if (!pid) { console.log(`hw av: ${AV} not running`); return; }
+    qmp('system_powerdown');
+    for (let i = 0; i < 60 && avPid(); i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000);
+    if (avPid()) process.kill(pid, 'SIGTERM');
+    console.log(`hw av: ${AV} down`);
+    return;
+  }
+  if (sub === 'destroy') {
+    if (avPid()) die(`${AV} is running: hw av down first`);
+    fs.rmSync(disk(), { force: true });
+    fs.rmSync(dir, { recursive: true, force: true });
+    console.log(`hw av: ${AV} destroyed (overlay and state removed; the hw image copy stays for the next up)`);
+    return;
+  }
+  die(`unknown hw av command "${sub}" (up, down, status, destroy)`, 2);
+}
+
+// layer 3 on the av guest: the sink takes the profile's ELD, then connects; the guest's kernel must read it back
+function avAttachAudio(p) {
+  if (!avPid()) die(`${AV} is not running (icesuite lab hw av up)`);
+  const eldFile = path.join(avDir(), `${p.name}.eld`);
+  const r = sh('python3', [path.join(PKG, 'kit', 'eld.py'), 'build', p.path, eldFile]);
+  if (r.status !== 0) die(`kit/eld.py build failed: ${r.stderr}`);
+  qmp('qom-set', { path: '/machine/peripheral/sink', property: 'connected', value: false });
+  // an empty path is a sink without an ELD (a receiver in standby), as IceFin's avsim.sh does it
+  qmp('qom-set', { path: '/machine/peripheral/sink', property: 'eld', value: fs.statSync(eldFile).size ? eldFile : '' });
+  qmp('qom-set', { path: '/machine/peripheral/sink', property: 'connected', value: true });
+  const g = avSsh();
+  g.put([path.join(PKG, 'kit', 'hw_guest.py'), path.join(PKG, 'kit', 'eld.py'), p.path]);
+  return g.run(`sudo python3 /var/tmp/icesuite-hw/hw_guest.py eld-verify /var/tmp/icesuite-hw/${p.name}.json`).status === 0;
+}
+function avSinkConnected(on) {
+  qmp('qom-set', { path: '/machine/peripheral/sink', property: 'connected', value: on });
+}
+
 // ---- hw (the virtual hardware kit, layers 1-2) ---------------------------------------------------------
 function hwCmd(args) {
+  if (args[0] === 'av') return avCmd(args.slice(1));
   const opt = (k) => { const i = args.indexOf(k); return i >= 0 ? args.splice(i, 2)[1] : undefined; };
   const uri = opt('--uri') || 'qemu:///system';
   const asked = opt('--layer');
@@ -204,11 +342,12 @@ function hwCmd(args) {
   const load = () => (fs.existsSync(stateFile) ? JSON.parse(fs.readFileSync(stateFile, 'utf8')) : { attached: [] });
   const save = (st) => { fs.mkdirSync(path.dirname(stateFile), { recursive: true }); fs.writeFileSync(stateFile, JSON.stringify(st, null, 1) + '\n'); };
   const want = (g) => {
+    if (g === AV) return;
     if (!hw.guestAllowed(g)) die(`hw works on lab guests (lab-*), never ${g}`);
     if (V('dominfo', g).status !== 0) die(`no guest ${g} on ${uri}`);
   };
-  const running = (g) => V('domstate', g).stdout.trim() === 'running';
-  const ssh = (g) => guestSsh(uri, g);
+  const running = (g) => (g === AV ? !!avPid() : V('domstate', g).stdout.trim() === 'running');
+  const ssh = (g) => (g === AV ? avSsh() : guestSsh(uri, g));
   const kit = (f) => path.join(PKG, 'kit', f);
 
   if (sub === 'list') {
@@ -221,12 +360,30 @@ function hwCmd(args) {
     }
     want(guest);
     const st = load();
-    const res = hw.resolutionOf(V('dumpxml', '--inactive', guest).stdout);
+    const res = guest === AV ? null : hw.resolutionOf(V('dumpxml', '--inactive', guest).stdout);
     console.log(`${guest}: ${running(guest) ? 'running' : 'not running'}; display resolution ${res ? res.join('x') : 'default'} (definition)`);
     for (const a of st.attached) console.log(`  ${a.profile} (layer ${a.layer}, ${a.at})`);
     if (!st.attached.length) console.log('  nothing attached');
     if (running(guest)) ssh(guest).run('test -f /var/tmp/icesuite-hw/hw_guest.py && sudo python3 /var/tmp/icesuite-hw/hw_guest.py status | sed "s/^/  live: /" || true');
     return;
+  }
+  if (sub === 'sinks') {   // every HDMI sink profile through the av guest: the ELD its kernel reads back (PLAN 1.4)
+    if (!avPid()) die(`${AV} is not running (icesuite lab hw av up)`);
+    const sinks = hw.listProfiles(root).filter((p) => p.kind === 'audio-hdmi');
+    const rows = [];
+    for (const p of sinks) {
+      const r = spawnSync(process.execPath, [fileURLToPath(import.meta.url), 'hw', 'attach', AV, p.id], { encoding: 'utf8' });
+      const line = (r.stdout.split('\n').find((l) => /^(ok|FAIL)/.test(l)) || (r.stderr || '').trim().split('\n').pop() || '').trim();
+      rows.push({ profile: p.id, ok: r.status === 0, line });
+      console.log(`${r.status === 0 ? 'ok  ' : 'FAIL'} ${p.id}: ${line.replace(/^(ok|FAIL)\s+\S+: /, '')}`);
+    }
+    spawnSync(process.execPath, [fileURLToPath(import.meta.url), 'hw', 'detach', AV], { encoding: 'utf8' });
+    const n = rows.filter((x) => x.ok).length;
+    const out = path.join(STATE, 'gate', `sinks-${new Date().toISOString().replace(/[-:]/g, '').slice(0, 15)}.json`);
+    fs.mkdirSync(path.dirname(out), { recursive: true });
+    fs.writeFileSync(out, JSON.stringify({ guest: AV, rows }, null, 1) + '\n');
+    console.log(`sinks: ${n}/${rows.length} read back exactly by the guest's kernel (${out.replace(os.homedir(), '~')})`);
+    process.exit(n === rows.length ? 0 : 1);
   }
   if (sub === 'play') return hwPlay({ uri, guest, ref, speed, repeat, outOpt, V, want, running, ssh, kit, root });
   if (sub !== 'attach' && sub !== 'detach') die(`unknown hw command "${sub}"`, 2);
@@ -240,11 +397,19 @@ function hwCmd(args) {
     try { p = hw.findProfile(root, ref); } catch (e) { die(e.message); }
     let layer;
     try { layer = hw.pickLayer(p.kind, asked); } catch (e) { die(e.message); }
-    if (layer === 3) die(hw.LAYERS[p.kind].note);
+    if (layer === 3 && guest !== AV) {
+      die(`layer 3 runs on ${AV}, the guest on the IceSuite QEMU: icesuite lab hw av up, then hw attach ${AV} ${p.name} (libvirt can't run that QEMU on this host: docs/LAB.md)`);
+    }
+    if (layer === 1 && guest === AV) die(`${AV} has no libvirt definition: use layer 2`);
     if (p.kind === 'display' && st.attached.some((a) => a.kind === 'display' && a.profile !== p.id)) {
       die(`${guest} already has a display attached; hw detach ${guest} first`);
     }
-    if (p.kind === 'display' && layer === 1) {
+    if (layer === 3) {
+      if (!avAttachAudio(p)) die(`${guest} does not read ${p.name}'s ELD back`);
+      for (const a of st.attached.filter((x) => x.kind === 'audio-hdmi' && x.profile !== p.id)) console.log(`hw: ${a.profile} replaced`);
+      st.attached = st.attached.filter((x) => x.kind !== 'audio-hdmi');
+      console.log(`hw: ${p.id} attached to ${guest} (layer 3: the HDMI sink reports its ELD)`);
+    } else if (p.kind === 'display' && layer === 1) {
       const [w, h] = hw.displaySize(p.data.spec);
       let xml;
       try { xml = hw.setResolution(V('dumpxml', '--inactive', guest).stdout, w, h); } catch (e) { die(e.message); }
@@ -257,7 +422,7 @@ function hwCmd(args) {
       if (!running(guest)) die(`${guest} is not running: layer 2 works inside the guest (icesuite lab up first)`);
       const g = ssh(guest);
       if (p.kind === 'display') {
-        if (!/<model type=['"]virtio['"]/.test(V('dumpxml', guest).stdout)) die(`${guest}'s video is not virtio`);
+        if (guest !== AV && !/<model type=['"]virtio['"]/.test(V('dumpxml', guest).stdout)) die(`${guest}'s video is not virtio`);
         const bin = path.join(os.tmpdir(), `${p.name}.bin`);
         const r = sh('python3', [kit('edid.py'), 'build', p.path, bin]);
         if (r.status !== 0) die(`kit/edid.py build failed: ${r.stderr}`);
@@ -284,7 +449,9 @@ function hwCmd(args) {
   if (ref && !pick.length) die(`${ref} is not attached to ${guest} (icesuite lab hw list ${guest})`);
   for (const a of pick) {
     const name = a.profile.split('/').pop();
-    if (a.kind === 'display' && a.layer === 1) {
+    if (a.kind === 'audio-hdmi') {
+      if (avPid()) avSinkConnected(false);
+    } else if (a.kind === 'display' && a.layer === 1) {
       const tmp = path.join(os.tmpdir(), `icesuite-hw-${process.pid}.xml`);
       fs.writeFileSync(tmp, hw.clearResolution(V('dumpxml', '--inactive', guest).stdout));
       const r = V('define', tmp); fs.rmSync(tmp);
@@ -316,9 +483,9 @@ function hwPlay({ uri, guest, ref, speed, repeat, outOpt, V, want, running, ssh,
   const profiles = Object.fromEntries(sc.devices.filter((d) => d.kind !== 'stock').map((d) => {
     try { return [d.name, hw.findProfile(root, d.name)]; } catch (e) { return die(e.message); }
   }));
-  const skipped = new Set(sc.devices.filter((d) => d.kind === 'audio').map((d) => d.name));   // layer 3 (PLAN 1.4)
-  const ids = Object.fromEntries(sc.devices.filter((d) => d.kind === 'pad')
-    .map((d) => [d.name, `${profiles[d.name].data.vendor}:${profiles[d.name].data.product}`]));
+  const skipped = new Set(guest === AV ? [] : sc.devices.filter((d) => d.kind === 'audio').map((d) => d.name));   // layer 3: the av guest only
+  const ids = Object.fromEntries(sc.devices.filter((d) => d.kind === 'pad' || d.kind === 'audio').map((d) => [d.name,
+    d.kind === 'pad' ? `${profiles[d.name].data.vendor}:${profiles[d.name].data.product}` : profiles[d.name].data.monitor_name || null]));
   const sleep = (ms) => { if (ms > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
   const stockXml = (name) => {
     const f = path.join(os.tmpdir(), `icesuite-stock-${process.pid}.xml`);
@@ -329,9 +496,11 @@ function hwPlay({ uri, guest, ref, speed, repeat, outOpt, V, want, running, ssh,
     let r;
     if (kind === 'display') r = guestPy(plug ? 'display-on' : 'display-off');
     else if (kind === 'pad') r = plug ? self('attach', guest, name) : self('detach', guest, name);
+    else if (kind === 'audio' && guest === AV) { avSinkConnected(plug); r = { status: 0 }; }
     else if (kind === 'stock') {
       if (plug) { const f = stockXml(name); r = V('attach-device', guest, f, '--live'); fs.rmSync(f); } else r = V('detach-device-alias', guest, `ua-icesuite-${name}`, '--live');
     } else return 'skipped: layer 3';
+    if (kind === 'audio') { sleep(2000); return 'done'; }
     if (r.status !== 0) die(`${plug ? 'plug' : 'unplug'} ${name} failed: ${(r.stderr || r.stdout || '').trim().split('\n').pop()}`);
     sleep(1000);   // let the guest settle before the snapshot
     return 'done';
@@ -354,7 +523,7 @@ function hwPlay({ uri, guest, ref, speed, repeat, outOpt, V, want, running, ssh,
     const plugged = [];
     console.log(`play: ${sc.name} on ${guest}, run ${run}/${repeat}${speed !== 1 ? ` at ${speed}x` : ''}`);
     for (const d of sc.devices) {
-      if (skipped.has(d.name)) { console.log(`  device ${d.kind} ${d.name}: skipped (layer 3, waits for the IceSuite QEMU on this host)`); continue; }
+      if (skipped.has(d.name)) { console.log(`  device ${d.kind} ${d.name}: skipped (layer 3: play the scenario on ${AV})`); continue; }
       if (d.kind === 'stock') { act('stock', d.name, true); plugged.push(d.name); } else {
         const r = self('attach', guest, profiles[d.name].id);
         if (r.status !== 0) { teardown(plugged); die(`attaching ${d.name} failed: ${(r.stderr || '').trim()}`); }
@@ -373,14 +542,14 @@ function hwPlay({ uri, guest, ref, speed, repeat, outOpt, V, want, running, ssh,
       timeline.push({ t: e.t, event: ev, at: Math.round((Date.now() - t0) / 100) / 10, state: snap() });
       console.log(`  ${scn.fmt(e.t)} ${ev}`);
     }
-    const results = scn.check(sc, timeline, ids);
+    const results = scn.check(sc, timeline, ids, skipped);
     teardown(plugged);
     const stamp = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15);
     const out = outOpt ? (repeat > 1 ? outOpt.replace(/(\.json)?$/, `-${run}.json`) : outOpt)
       : path.join(STATE, 'play', `${sc.name}-${stamp}-${run}.json`);
     fs.mkdirSync(path.dirname(out), { recursive: true });
     fs.writeFileSync(out, JSON.stringify({ scenario: sc.name, guest, run, speed, skipped: [...skipped], timeline, results }, null, 1) + '\n');
-    for (const r of results) console.log(`  ${r.ok ? 'ok  ' : 'FAIL'} ${r.line}`);
+    for (const r of results) console.log(`  ${r.skipped ? 'skip' : r.ok ? 'ok  ' : 'FAIL'} ${r.line}`);
     console.log(`  timeline: ${out.replace(os.homedir(), '~')}`);
     runs.push({ timeline, ok: results.every((r) => r.ok) });
   }

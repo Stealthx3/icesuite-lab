@@ -47,3 +47,13 @@ test('replay: timelines match apart from wall-clock times', () => {
   assert.equal(scn.sameTimeline(a, b), true);
   assert.equal(scn.sameTimeline(a, [a[0], { ...a[1], state: { ids: ['x'] } }]), false);
 });
+
+test('audio: expectations on the sink\'s ELD, and skipped where layer 3 is not there', () => {
+  const sc = scn.parse('devices\n  audio r\nexpect\n  0:00 audio r\n  0:30 no audio r\n');
+  const tl = [{ t: 0, event: 'start', state: { audio: 'Lab AVR' } }, { t: 30, event: 'unplug r', state: { audio: null } }];
+  assert.deepEqual(scn.check(sc, tl, { r: 'Lab AVR' }).map((x) => x.ok), [true, true]);
+  assert.deepEqual(scn.check(sc, tl, { r: 'Other' }).map((x) => x.ok), [false, true]);
+  const skipped = scn.check(sc, [], {}, new Set(['r']));
+  assert.ok(skipped.every((x) => x.ok && x.skipped));
+  assert.throws(() => scn.parse('devices\n  pad p\nexpect\n  0:00 audio p'), /not an audio device/);
+});
