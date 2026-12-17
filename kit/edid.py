@@ -4,7 +4,8 @@
   edid.py build PROFILE.json [OUT.bin]   the EDID's bytes (to OUT, or a hex dump on stdout)
   edid.py write PROFILE.json             rebuild the profile's "edid" hex from its "spec" (after changing the spec)
 
-An EDID 1.3 base block (the HDMI specification requires 1.3) and one CTA-861-G extension: one native mode (a CTA VIC), plain stereo LPCM (an HDMI sink
+For a panel (spec "panel": true) one EDID 1.4 block with the spec's own timing (eDP, no HDMI audio).
+Otherwise an EDID 1.3 base block (the HDMI specification requires 1.3) and one CTA-861-G extension: one native mode (a CTA VIC), plain stereo LPCM (an HDMI sink
 must take basic audio), the HDMI vendor block, a video capability block and, for an HDR display, the colorimetry
 and HDR static metadata blocks. The manufacturer is LNX, the ID the Linux kernel's own built-in EDIDs use; the
 kit's displays are not a vendor's product. kit/check.py rebuilds every profile's EDID from its spec, compares it
@@ -29,15 +30,15 @@ def _pnp(code):
     return ((a << 10) | (b << 5) | c).to_bytes(2, "big")
 
 
-def _dtd(vic, size_mm):
-    ha, hf, hs, hb, va, vf, vs, vb, khz, _hz = VICS[vic]
+def _dtd(vic, size_mm, flags=0x1E):
+    ha, hf, hs, hb, va, vf, vs, vb, khz, _hz = vic if isinstance(vic, (list, tuple)) else VICS[vic]
     hbl, vbl, (wmm, hmm) = hf + hs + hb, vf + vs + vb, size_mm
     return bytes([
         (khz // 10) & 0xFF, (khz // 10) >> 8, ha & 0xFF, hbl & 0xFF, ((ha >> 8) << 4) | (hbl >> 8),
         va & 0xFF, vbl & 0xFF, ((va >> 8) << 4) | (vbl >> 8), hf & 0xFF, hs & 0xFF,
         ((vf & 0x0F) << 4) | (vs & 0x0F), ((hf >> 8) << 6) | ((hs >> 8) << 4) | ((vf >> 4) << 2) | (vs >> 4),
         wmm & 0xFF, hmm & 0xFF, ((wmm >> 8) << 4) | (hmm >> 8), 0, 0,
-        0x1E])  # digital separate sync, +hsync +vsync
+        flags])  # digital separate sync; 0x1E +hsync +vsync (CTA), 0x1A +hsync -vsync (CVT reduced blanking)
 
 
 def _text(tag, s):
@@ -120,7 +121,23 @@ def cta_block(s):
     return _cksum(b.ljust(127, b"\0"))
 
 
+def panel_block(s):
+    """A built-in panel (eDP): EDID 1.4, DisplayPort, one detailed timing from spec "timing", no extension."""
+    t = s["timing"]
+    b = bytes([0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0]) + _pnp(s.get("manufacturer", "LNX"))
+    b += int(s["product"]).to_bytes(2, "little") + bytes(4)
+    b += bytes([0, s.get("year", 2026) - 1990, 1, 4])            # year of manufacture; EDID 1.4
+    # the size in cm rounded up, at least 10: edid-decode calls a panel under 10 cm "dubious"; the DTD keeps the mm
+    w_cm, h_cm = (max(10, math.ceil(x / 10)) for x in s["size_mm"])
+    b += bytes([0xA5, w_cm, h_cm, 120, 0x06])                    # digital, 8 bpc, DisplayPort; gamma 2.2; sRGB, native preferred
+    b += _chroma() + bytes(3) + b"\x01\x01" * 8                  # no established or standard timings
+    b += _dtd(t, s["size_mm"], 0x1A) + _text(0xFC, s["monitor_name"]) + bytes([0, 0, 0, 0x10] + [0] * 14) * 2
+    return _cksum(b + b"\x00")                                    # no extension
+
+
 def build(spec):
+    if spec.get("panel"):
+        return panel_block(spec)
     return base_block(spec) + cta_block(spec)
 
 

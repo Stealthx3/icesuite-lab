@@ -1,0 +1,49 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import * as scn from '../lib/scenario.mjs';
+import { findProfile } from '../lib/hw.mjs';
+
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+test('the standard scenarios parse, and every profile they name exists', () => {
+  for (const n of ['living-room', 'deck', 'desk']) {
+    const sc = scn.parse(fs.readFileSync(path.join(ROOT, 'scenarios', `${n}.txt`), 'utf8'), n);
+    assert.ok(sc.devices.length && sc.expect.length, n);
+    for (const d of sc.devices.filter((x) => x.kind !== 'stock')) findProfile(path.join(ROOT, 'profiles'), d.name);
+  }
+});
+
+test('parse: times, sections, and the errors that name the line', () => {
+  assert.equal(scn.time('1:05'), 65);
+  assert.equal(scn.fmt(65), '1:05');
+  assert.throws(() => scn.time('1:5'), /M:SS/);
+  assert.throws(() => scn.parse('display x'), /outside a section/);
+  assert.throws(() => scn.parse('devices\n  speaker x'), /KIND NAME/);
+  assert.throws(() => scn.parse('devices\n  pad a\nevents\n  0:10 unplug b'), /not among the devices/);
+  assert.throws(() => scn.parse('devices\n  display a\n  display b'), /one display/);
+  assert.throws(() => scn.parse('devices\n  stock usb-joystick'), /no stock device/);
+  assert.throws(() => scn.parse('devices\n  pad a\nexpect\n  0:00 display 1920x1080'), /expect/);
+  const sc = scn.parse('devices\n  display d  # the TV\n  pad p\nevents\n  0:20 plug p\n  0:10 unplug display\n');
+  assert.deepEqual(sc.events.map((e) => [e.t, e.device, e.kind]), [[10, 'd', 'display'], [20, 'p', 'pad']]);
+});
+
+test('check: the state at each expectation\'s time, ok and FAIL with what was seen', () => {
+  const sc = scn.parse('devices\n  display d\n  pad p\n  stock usb-mouse\nexpect\n  0:00 display 1920x1080 hdr\n  0:00 pad p\n'
+    + '  0:00 input usb-mouse\n  0:15 display none\n  0:15 no pad p\n  0:30 pad p\n');
+  const on = { display: { connected: true, preferred: '1920x1080', hdr: true }, ids: ['054c:0ce6'], inputs: ['QEMU QEMU USB Mouse'] };
+  const off = { display: { connected: false, preferred: null, hdr: false }, ids: [], inputs: [] };
+  const tl = [{ t: 0, event: 'start', state: on }, { t: 10, event: 'unplug d', state: off }];
+  const r = scn.check(sc, tl, { p: '054c:0ce6' });
+  assert.deepEqual(r.map((x) => x.ok), [true, true, true, true, true, false]);
+  assert.match(r[5].line, /0:30 pad p \(saw absent\)/);
+});
+
+test('replay: timelines match apart from wall-clock times', () => {
+  const a = [{ t: 0, event: 'start', at: 0, state: { ids: [] } }, { t: 10, event: 'unplug p', at: 10.4, state: { ids: [] } }];
+  const b = [{ t: 0, event: 'start', at: 0, state: { ids: [] } }, { t: 10, event: 'unplug p', at: 11.9, state: { ids: [] } }];
+  assert.equal(scn.sameTimeline(a, b), true);
+  assert.equal(scn.sameTimeline(a, [a[0], { ...a[1], state: { ids: ['x'] } }]), false);
+});

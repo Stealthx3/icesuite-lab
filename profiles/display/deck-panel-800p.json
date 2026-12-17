@@ -1,0 +1,33 @@
+{
+  "description": "A handheld's built-in 7-inch 1280x800 LCD panel at 60 Hz, as the Deck scenario's panel (the master plan's \"the Deck's 1280\u00d7800 panel\"); CVT reduced-blanking timing; EDID 1.4 over eDP, SDR, no audio. The kit's own EDID (manufacturer LNX), not a vendor's",
+  "source": "IceSuite master plan, virtual hardware kit (Video: \"the Deck's 1280\u00d7800 panel\"; Together: \"Deck mode\"); timing from VESA CVT reduced blanking for 1280x800 at 60 Hz",
+  "spec": {
+    "panel": true,
+    "product": 4098,
+    "monitor_name": "IceSuite Panel",
+    "size_mm": [
+      150,
+      94
+    ],
+    "timing": [
+      1280,
+      48,
+      32,
+      80,
+      800,
+      3,
+      6,
+      14,
+      71000,
+      60
+    ]
+  },
+  "edid": "00ffffffffffff0031d802100000000000240104a50f0a7806ee91a3544c99260f505400000001010101010101010101010101010101bc1b00a05020173030203600965e0000001a000000fc0049636553756974652050616e6500000010000000000000000000000000000000000010000000000000000000000000000000a5",
+  "expect": {
+    "display": "sdr",
+    "HDR10": "sdr-tonemapped",
+    "HLG": "sdr-tonemapped",
+    "DOVIWithHDR10": "sdr-tonemapped",
+    "SDR": "sdr"
+  }
+}

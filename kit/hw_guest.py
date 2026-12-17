@@ -5,6 +5,8 @@
   hw_guest.py display-detach [CONNECTOR]            drop the override; the device's own EDID comes back
   hw_guest.py pad-verify PROFILE.json               wait for the pad to appear; print what the kernel made of it
   hw_guest.py status                                overrides in place and pads running
+  hw_guest.py display-off|display-on [CONNECTOR]    force the connector disconnected (a TV off at the wall), or back
+  hw_guest.py snapshot                              JSON: the display (connected, preferred mode, HDR) and the input devices
   hw_guest.py need drm|uhid|uinput                  can this guest's kernel take it? (exit 1 with the reason)
 
 The EDID goes in /lib/firmware/edid/ and DRM's edid_firmware parameter names it for the connector; the card's
@@ -79,6 +81,60 @@ def display_detach(name=None):
     return 0
 
 
+def display_force(on, name=None):
+    sysdir = connector(name)
+    if on and os.path.exists(MARK):
+        # a profile's EDID is on: rebind, as attach does; a plain re-detect gets the device's own EDID back
+        rebind(sysdir)
+    else:
+        with open(os.path.join(sysdir, "status"), "w") as f:
+            f.write("detect" if on else "off")
+        time.sleep(0.5)
+    print(f"ok   {os.path.basename(sysdir)} {open(os.path.join(sysdir, 'status')).read().strip()}")
+    return 0
+
+
+def edid_hdr(edid):
+    """True when a CTA-861 extension has an HDR static metadata data block (extended tag 6)."""
+    for i in range(128, len(edid) - 127, 128):
+        b = edid[i:i + 128]
+        if b[0] != 0x02:
+            continue
+        j, end = 4, b[2]
+        while j < end:
+            tag, n = b[j] >> 5, b[j] & 0x1F
+            if tag == 7 and n and b[j + 1] == 6:
+                return True
+            j += 1 + n
+    return False
+
+
+def snapshot():
+    st = {"display": None, "ids": [], "inputs": []}
+    conns = sorted(glob.glob("/sys/class/drm/card*-Virtual-*"))
+    if conns:
+        c = conns[0]
+        connected = open(os.path.join(c, "status")).read().strip() == "connected"
+        modes = open(os.path.join(c, "modes")).read().split()
+        edid = open(os.path.join(c, "edid"), "rb").read()
+        st["display"] = {"connected": connected, "preferred": modes[0] if connected and modes else None,
+                         "hdr": edid_hdr(edid) if connected else False}
+    ids, names = set(), set()
+    for b in open("/proc/bus/input/devices").read().split("\n\n"):
+        for ln in b.splitlines():
+            if ln.startswith("I: Bus=0003"):
+                f = dict(x.split("=") for x in ln[3:].split())
+                ids.add(f"{f['Vendor']}:{f['Product']}")
+            elif ln.startswith("N: Name="):
+                names.add(ln.split("=", 1)[1].strip('"'))
+    for d in glob.glob("/sys/bus/hid/devices/0003:*"):
+        _bus, v, p = os.path.basename(d).split(".")[0].split(":")
+        ids.add(f"{v.lower()}:{p.lower()}")
+    st["ids"], st["inputs"] = sorted(ids), sorted(names)
+    print(json.dumps(st))
+    return 0
+
+
 def pad_verify(path):
     p = json.load(open(path))
     vid, pid = p["vendor"].upper(), p["product"].upper()
@@ -142,6 +198,10 @@ def main(a):
         return pad_verify(a[1])
     if a[:1] == ["need"] and len(a) == 2 and a[1] in ("drm", "uhid", "uinput"):
         return need(a[1])
+    if a[:1] in (["display-off"], ["display-on"]) and len(a) in (1, 2):
+        return display_force(a[0] == "display-on", *a[1:])
+    if a == ["snapshot"]:
+        return snapshot()
     if a == ["status"]:
         return status()
     print(__doc__.strip())

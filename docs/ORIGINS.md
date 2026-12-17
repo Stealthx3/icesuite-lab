@@ -15,5 +15,6 @@ the Phase 2b cleanup, through its session). Every source below is the same owner
 | `profiles/input/*.json`, `kit/hid.py` (`vendor_rdesc`) | IceFin Player `tests/icefin/web/vpads.py` (fe850dbb): names, IDs, versions, evdev capabilities, report sizes, `_rdesc_vendor_reports` | Data only; the descriptor builder copied unchanged, a parser added |
 | `qemu/hda-hdmi-sink.c` | IceFin Player `tests/icefin/avsim/qemu/hda-hdmi-sink.c` (290355f9), GPL-2.0-or-later | None; its own copyright line kept |
 | `qemu/build-deb.sh` | IceFin Player `tests/icefin/avsim/qemu/build.sh` (290355f9): QEMU 10.0.6 and its checksum, the meson line, the configure options | A Debian package under `/opt/icesuite-qemu` instead of a home-folder prefix; spice and the tools on (libvirt can run a guest on it); corresponding-source note in the package |
+| `profiles/display/deck-panel-800p.json`, `scenarios/*.txt` | New, from the IceSuite master plan's virtual hardware kit table ("the Deck's 1280×800 panel"; Together: Deck mode, living room, desk) | Panel timing from VESA CVT reduced blanking |
 | `kit/eld.py`, `kit/edid_profiles.py` | IceFin Player `tests/icefin/avsim/` (51ae2c83) | Profile folders moved to `profiles/audio/hdmi/` (and `public/`); header notes |
 

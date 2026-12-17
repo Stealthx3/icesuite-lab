@@ -9,6 +9,7 @@
 //   icesuite labkit guests [--json] [--max 3]
 //   icesuite labkit qemu build | install [DEB] | remove | check | status
 //   icesuite labkit hw list [GUEST] | attach GUEST PROFILE [--layer 1|2] | detach GUEST [PROFILE]   (--uri URI)
+//   icesuite labkit hw play GUEST SCENARIO [--speed N] [--repeat N] [--out FILE]
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -17,6 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { planPorts, listeningPorts, findServer } from '../lib/ports.mjs';
 import { parseList, findings, toMarkdown } from '../lib/guests.mjs';
 import * as hw from '../lib/hw.mjs';
+import * as scn from '../lib/scenario.mjs';
 
 const PKG = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ROOT = process.env.ICESUITE_ROOT || process.cwd();
@@ -168,11 +170,33 @@ function guestsCmd(args) {
   process.exit(!args.includes('--json') && f.some((x) => x.level === 'fail') ? 1 : 0);
 }
 
+// ---- guests: ssh into a running lab guest as the lab user (as devkit's lab.sh does) -----------------------
+function guestSsh(uri, g) {
+  const ip = (sh('virsh', ['-q', '-c', uri, 'domifaddr', g, '--source', 'lease']).stdout.match(/ipv4\s+([\d.]+)/) || [])[1] || die(`no IP for ${g} (is it running?)`);
+  const key = (process.env.LAB_SSH_KEY || path.join(os.homedir(), '.ssh', 'id_ed25519.pub')).replace(/\.pub$/, '');
+  const o = ['-i', key, '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null', '-o', 'LogLevel=ERROR', '-o', 'ConnectTimeout=5'];
+  const at = `${process.env.LAB_USER || 'lab'}@${ip}`;
+  const run = (cmd, { quiet = false } = {}) => {
+    const r = spawnSync('ssh', [...o, at, cmd], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
+    if (!quiet) process.stdout.write(r.stdout);
+    return r;
+  };
+  const put = (files) => {
+    run('mkdir -p /var/tmp/icesuite-hw');
+    const r = spawnSync('scp', [...o, '-q', ...files, `${at}:/var/tmp/icesuite-hw/`], { stdio: 'inherit' });
+    if (r.status !== 0) die('copying the kit into the guest failed');
+  };
+  return { run, put };
+}
+
 // ---- hw (the virtual hardware kit, layers 1-2) ---------------------------------------------------------
 function hwCmd(args) {
   const opt = (k) => { const i = args.indexOf(k); return i >= 0 ? args.splice(i, 2)[1] : undefined; };
   const uri = opt('--uri') || 'qemu:///system';
   const asked = opt('--layer');
+  const speed = Number(opt('--speed') || 1);
+  const repeat = Number(opt('--repeat') || 1);
+  const outOpt = opt('--out');
   const [sub = 'list', guest, ref] = args;
   const root = path.join(PKG, 'profiles');
   const V = (...a) => sh('virsh', ['-q', '-c', uri, ...a]);
@@ -184,23 +208,7 @@ function hwCmd(args) {
     if (V('dominfo', g).status !== 0) die(`no guest ${g} on ${uri}`);
   };
   const running = (g) => V('domstate', g).stdout.trim() === 'running';
-  const ssh = (g) => {
-    const ip = (V('domifaddr', g, '--source', 'lease').stdout.match(/ipv4\s+([\d.]+)/) || [])[1] || die(`no IP for ${g} (is it running?)`);
-    const key = (process.env.LAB_SSH_KEY || path.join(os.homedir(), '.ssh', 'id_ed25519.pub')).replace(/\.pub$/, '');
-    const o = ['-i', key, '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null', '-o', 'LogLevel=ERROR', '-o', 'ConnectTimeout=5'];
-    const at = `${process.env.LAB_USER || 'lab'}@${ip}`;
-    const run = (cmd, { quiet = false } = {}) => {
-      const r = spawnSync('ssh', [...o, at, cmd], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
-      if (!quiet) process.stdout.write(r.stdout);
-      return r;
-    };
-    const put = (files) => {
-      run('mkdir -p /var/tmp/icesuite-hw');
-      const r = spawnSync('scp', [...o, '-q', ...files, `${at}:/var/tmp/icesuite-hw/`], { stdio: 'inherit' });
-      if (r.status !== 0) die('copying the kit into the guest failed');
-    };
-    return { run, put };
-  };
+  const ssh = (g) => guestSsh(uri, g);
   const kit = (f) => path.join(PKG, 'kit', f);
 
   if (sub === 'list') {
@@ -220,6 +228,7 @@ function hwCmd(args) {
     if (running(guest)) ssh(guest).run('test -f /var/tmp/icesuite-hw/hw_guest.py && sudo python3 /var/tmp/icesuite-hw/hw_guest.py status | sed "s/^/  live: /" || true');
     return;
   }
+  if (sub === 'play') return hwPlay({ uri, guest, ref, speed, repeat, outOpt, V, want, running, ssh, kit, root });
   if (sub !== 'attach' && sub !== 'detach') die(`unknown hw command "${sub}"`, 2);
   if (!guest) die(`usage: icesuite lab hw ${sub} GUEST ${sub === 'attach' ? 'PROFILE [--layer N]' : '[PROFILE]'}`, 2);
   want(guest);
@@ -291,6 +300,95 @@ function hwCmd(args) {
   save(st);
 }
 
+// ---- hw play: a scenario against a guest (lab plan, "Scenario files") -------------------------------------
+function hwPlay({ uri, guest, ref, speed, repeat, outOpt, V, want, running, ssh, kit, root }) {
+  if (!guest || !ref) die('usage: icesuite lab hw play GUEST SCENARIO [--speed N] [--repeat N] [--out FILE]', 2);
+  if (!(speed > 0) || !(repeat >= 1)) die('--speed must be above 0 and --repeat at least 1', 2);
+  want(guest);
+  if (!running(guest)) die(`${guest} is not running (icesuite lab up first)`);
+  const file = fs.existsSync(ref) ? ref : path.join(PKG, 'scenarios', `${ref}.txt`);
+  if (!/^[a-z0-9-]+$/.test(path.basename(file, '.txt')) || !fs.existsSync(file)) die(`no scenario "${ref}" (scenarios/*.txt)`);
+  let sc;
+  try { sc = scn.parse(fs.readFileSync(file, 'utf8'), path.basename(file, '.txt')); } catch (e) { die(e.message); }
+  const self = (...a) => spawnSync(process.execPath, [fileURLToPath(import.meta.url), 'hw', ...a, '--uri', uri], { encoding: 'utf8' });
+  const g = ssh(guest);
+  const guestPy = (a) => g.run(`sudo python3 /var/tmp/icesuite-hw/hw_guest.py ${a}`, { quiet: true });
+  const profiles = Object.fromEntries(sc.devices.filter((d) => d.kind !== 'stock').map((d) => {
+    try { return [d.name, hw.findProfile(root, d.name)]; } catch (e) { return die(e.message); }
+  }));
+  const skipped = new Set(sc.devices.filter((d) => d.kind === 'audio').map((d) => d.name));   // layer 3 (PLAN 1.4)
+  const ids = Object.fromEntries(sc.devices.filter((d) => d.kind === 'pad')
+    .map((d) => [d.name, `${profiles[d.name].data.vendor}:${profiles[d.name].data.product}`]));
+  const sleep = (ms) => { if (ms > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
+  const stockXml = (name) => {
+    const f = path.join(os.tmpdir(), `icesuite-stock-${process.pid}.xml`);
+    fs.writeFileSync(f, scn.STOCK[name].xml);
+    return f;
+  };
+  const act = (kind, name, plug) => {
+    let r;
+    if (kind === 'display') r = guestPy(plug ? 'display-on' : 'display-off');
+    else if (kind === 'pad') r = plug ? self('attach', guest, name) : self('detach', guest, name);
+    else if (kind === 'stock') {
+      if (plug) { const f = stockXml(name); r = V('attach-device', guest, f, '--live'); fs.rmSync(f); } else r = V('detach-device-alias', guest, `ua-icesuite-${name}`, '--live');
+    } else return 'skipped: layer 3';
+    if (r.status !== 0) die(`${plug ? 'plug' : 'unplug'} ${name} failed: ${(r.stderr || r.stdout || '').trim().split('\n').pop()}`);
+    sleep(1000);   // let the guest settle before the snapshot
+    return 'done';
+  };
+  const snap = () => {
+    const r = guestPy('snapshot');
+    try { return JSON.parse(r.stdout); } catch { return die(`no snapshot from ${guest}`); }
+  };
+  const teardown = (stock) => {
+    if (sc.devices.some((d) => d.kind === 'display')) guestPy('display-on');
+    for (const n of stock) V('detach-device-alias', guest, `ua-icesuite-${n}`, '--live');
+    self('detach', guest);
+  };
+
+  const runs = [];
+  for (let run = 1; run <= repeat; run++) {
+    self('detach', guest);   // start from nothing this tool attached
+    g.put([kit('hw_guest.py')]);
+    const timeline = [];
+    const plugged = [];
+    console.log(`play: ${sc.name} on ${guest}, run ${run}/${repeat}${speed !== 1 ? ` at ${speed}x` : ''}`);
+    for (const d of sc.devices) {
+      if (skipped.has(d.name)) { console.log(`  device ${d.kind} ${d.name}: skipped (layer 3, waits for the IceSuite QEMU on this host)`); continue; }
+      if (d.kind === 'stock') { act('stock', d.name, true); plugged.push(d.name); } else {
+        const r = self('attach', guest, profiles[d.name].id);
+        if (r.status !== 0) { teardown(plugged); die(`attaching ${d.name} failed: ${(r.stderr || '').trim()}`); }
+      }
+      console.log(`  device ${d.kind} ${d.name}`);
+    }
+    const t0 = Date.now();
+    timeline.push({ t: 0, event: 'start', at: 0, state: snap() });
+    for (const e of sc.events) {
+      sleep(t0 + (e.t * 1000) / speed - Date.now());
+      const how = skipped.has(e.device) ? 'skipped: layer 3' : act(e.kind, e.device, e.action === 'plug');
+      if (e.kind === 'stock' && how === 'done') {
+        if (e.action === 'plug') plugged.push(e.device); else plugged.splice(plugged.indexOf(e.device), 1);
+      }
+      const ev = `${e.action} ${e.device}${how === 'done' ? '' : ` (${how})`}`;
+      timeline.push({ t: e.t, event: ev, at: Math.round((Date.now() - t0) / 100) / 10, state: snap() });
+      console.log(`  ${scn.fmt(e.t)} ${ev}`);
+    }
+    const results = scn.check(sc, timeline, ids);
+    teardown(plugged);
+    const stamp = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15);
+    const out = outOpt ? (repeat > 1 ? outOpt.replace(/(\.json)?$/, `-${run}.json`) : outOpt)
+      : path.join(STATE, 'play', `${sc.name}-${stamp}-${run}.json`);
+    fs.mkdirSync(path.dirname(out), { recursive: true });
+    fs.writeFileSync(out, JSON.stringify({ scenario: sc.name, guest, run, speed, skipped: [...skipped], timeline, results }, null, 1) + '\n');
+    for (const r of results) console.log(`  ${r.ok ? 'ok  ' : 'FAIL'} ${r.line}`);
+    console.log(`  timeline: ${out.replace(os.homedir(), '~')}`);
+    runs.push({ timeline, ok: results.every((r) => r.ok) });
+  }
+  const same = runs.every((r) => scn.sameTimeline(r.timeline, runs[0].timeline));
+  if (repeat > 1) console.log(`play: ${same ? 'ok  ' : 'FAIL'} the ${repeat} runs give ${same ? 'the same timeline' : 'different timelines'}`);
+  process.exit(runs.every((r) => r.ok) && same ? 0 : 1);
+}
+
 // ---- qemu (the IceSuite QEMU package, layer 3) -----------------------------------------------------------
 function qemuCmd(args) {
   const sub = args[0] || 'status';
@@ -339,7 +437,7 @@ switch (cmd) {
   case 'qemu': qemuCmd(rest); break;
   case undefined: case 'help': case '--help': case '-h': {
     const src = fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n');
-    console.log(src.slice(1, 11).map((l) => l.replace(/^\/\/ ?/, '')).join('\n')); break;
+    console.log(src.slice(1, 12).map((l) => l.replace(/^\/\/ ?/, '')).join('\n')); break;
   }
   default: die(`unknown command "${cmd}" (try: icesuite labkit help)`, 2);
 }
