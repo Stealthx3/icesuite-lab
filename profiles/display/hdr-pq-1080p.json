@@ -1,0 +1,38 @@
+{
+  "description": "The HDR display of IceFin Player's headless HDR tests: 1920x1080 at 60 Hz, PQ (SMPTE ST 2084) with BT.2020 RGB. Luminance (1000 / 400 / 0.05 nits) is the kit's choice, matching the HDR10 test film's MaxCLL and MaxFALL (servers/jellyfin/make-media.sh)",
+  "source": "IceFin Player tests/icefin/web/hdr_protocol.py: Weston's headless output, eotf-mode=st2084, colorimetry-mode=bt2020rgb, 1920x1080; gamescope_hdr.py: --backend headless -W 1920 -H 1080 --hdr-enabled (fe850dbb)",
+  "spec": {
+    "vics": [
+      16,
+      4,
+      1
+    ],
+    "size_mm": [
+      1210,
+      680
+    ],
+    "product": 4097,
+    "monitor_name": "IceSuite HDR",
+    "hdr": {
+      "eotfs": [
+        "sdr",
+        "pq"
+      ],
+      "colorimetry": [
+        "bt2020rgb"
+      ],
+      "max_nits": 1000,
+      "max_fall_nits": 400,
+      "min_nits": 0.05
+    }
+  },
+  "expect": {
+    "display": "hdr",
+    "HDR10": "hdr10",
+    "HLG": "hdr10",
+    "DOVIWithHDR10": "hdr10",
+    "SDR": "sdr",
+    "hdr_output_off": "sdr-tonemapped"
+  },
+  "edid": "00ffffffffffff0031d801100000000000240103807944780eee91a3544c99260f505420000081c00101010101010101010101010101023a801871382d40582c4500baa84200001e000000fd003b3d1e450f000a202020202020000000fc004963655375697465204844520a0000001000000000000000000000000000000108020326c143100401230907078301000067030c001000001ee2004be3058000e60605018a60120000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000d7"
+}

@@ -12,4 +12,5 @@
 - Servers: RomM 5.5.2 and Grimmory v3.6.0 as pods with their own MariaDB, set up unattended with generated seeds; every server survives a guest reboot.
 - Kit: the 45 HDMI sink profiles from IceFin Player (identical ELDs), new eARC receiver, ARC TV and UAC2 DAC profiles, and `kit/check.py`, the profile conformity check (in CI).
 - Review fixes: full-length generated secrets; `creds.json` created with mode 600.
+- Kit: display profiles (HDR PQ/BT.2020 and SDR 1080p EDIDs built by `kit/edid.py`, `edid-decode --check` clean) and the five controller families (DualSense and Switch Pro HID descriptors, Xbox, 8BitDo and Steam evdev pads), in `kit/check.py`.
 - Audit: `icesuite labkit guests` reports the guest cap, paused guests, disks outside the pool and pool space.

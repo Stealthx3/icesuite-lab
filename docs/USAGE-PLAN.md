@@ -43,6 +43,7 @@ One session per 5-hour window (§6.1); no back-to-back L sessions; long builds r
 ## Log
 - 2026-12-17 — created; default effort medium; no slides this session.
 - 2026-12-17 — new tool: `image smoke` (images/verify.sh), after the boot-and-smoke check was done by hand once; used for all five images.
+- 2026-12-17 — P1.1b (session 4 start): opus/medium; no slides; tool candidates none (`kit/check.py` already covers the new profiles).
 
 ## Handoff
 17 Dec, checkpoint: in main are P0 (gate waiting for the owner), WS1 (gate waiting), the server guest (Jellyfin

@@ -1,0 +1,78 @@
+{
+  "description": "Xbox Series X|S pad over USB, as the xpad driver presents it (uinput)",
+  "source": "IceFin Player tests/icefin/web/vpads.py (fe850dbb)",
+  "name": "Microsoft Xbox Series S|X Controller",
+  "bus": "usb",
+  "vendor": "045e",
+  "product": "0b12",
+  "version": "0509",
+  "transport": "uinput",
+  "evdev": {
+    "keys": [
+      "BTN_A",
+      "BTN_B",
+      "BTN_X",
+      "BTN_Y",
+      "BTN_TL",
+      "BTN_TR",
+      "BTN_SELECT",
+      "BTN_START",
+      "BTN_MODE",
+      "BTN_THUMBL",
+      "BTN_THUMBR"
+    ],
+    "abs": {
+      "ABS_X": [
+        -32768,
+        32767,
+        16,
+        128
+      ],
+      "ABS_Y": [
+        -32768,
+        32767,
+        16,
+        128
+      ],
+      "ABS_RX": [
+        -32768,
+        32767,
+        16,
+        128
+      ],
+      "ABS_RY": [
+        -32768,
+        32767,
+        16,
+        128
+      ],
+      "ABS_Z": [
+        0,
+        1023,
+        0,
+        0
+      ],
+      "ABS_RZ": [
+        0,
+        1023,
+        0,
+        0
+      ],
+      "ABS_HAT0X": [
+        -1,
+        1,
+        0,
+        0
+      ],
+      "ABS_HAT0Y": [
+        -1,
+        1,
+        0,
+        0
+      ]
+    }
+  },
+  "expect": {
+    "family": "xbox"
+  }
+}

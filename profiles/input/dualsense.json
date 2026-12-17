@@ -1,0 +1,44 @@
+{
+  "description": "DualSense over USB (uhid): hid-playstation binds and SDL's HIDAPI PS5 driver opens the hidraw; reports of the real sizes",
+  "source": "IceFin Player tests/icefin/web/vpads.py (fe850dbb)",
+  "name": "Sony Interactive Entertainment DualSense Wireless Controller",
+  "bus": "usb",
+  "vendor": "054c",
+  "product": "0ce6",
+  "version": "0100",
+  "transport": "uhid",
+  "hid": {
+    "rdesc": "05010905a1010600ff150026ff00750885010920963f00810285020921962f00910285050922962800b10285090923961300b10285200924963f00b102c0",
+    "usage": "game pad",
+    "reports": [
+      {
+        "kind": "input",
+        "id": "0x01",
+        "bytes": 63
+      },
+      {
+        "kind": "output",
+        "id": "0x02",
+        "bytes": 47
+      },
+      {
+        "kind": "feature",
+        "id": "0x05",
+        "bytes": 40
+      },
+      {
+        "kind": "feature",
+        "id": "0x09",
+        "bytes": 19
+      },
+      {
+        "kind": "feature",
+        "id": "0x20",
+        "bytes": 63
+      }
+    ]
+  },
+  "expect": {
+    "family": "playstation"
+  }
+}
