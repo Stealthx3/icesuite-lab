@@ -1,0 +1,51 @@
+{
+ "description": "TV with a soundbar on ARC (not eARC): the TV offers what classic ARC can carry, stereo LPCM at 48 kHz and compressed 5.1 (AC-3, DTS, E-AC-3); no 192 kHz carrier, so E-AC-3 and TrueHD fall back to PCM",
+ "source": "hand-made (icesuite-lab, 17 Dec 2026): HDMI ARC's S/PDIF-rate limit (IEC 60958 at 48 kHz) applied to a typical TV's descriptors",
+ "link": "arc",
+ "monitor_name": "Lab ARC TV",
+ "speakers": "0x0b",
+ "sads": [
+  {
+   "codec": "lpcm",
+   "channels": 2,
+   "rates": [
+    32000,
+    44100,
+    48000
+   ]
+  },
+  {
+   "codec": "ac3",
+   "channels": 6,
+   "rates": [
+    32000,
+    44100,
+    48000
+   ]
+  },
+  {
+   "codec": "dts",
+   "channels": 6,
+   "rates": [
+    32000,
+    44100,
+    48000
+   ]
+  },
+  {
+   "codec": "eac3",
+   "channels": 6,
+   "rates": [
+    32000,
+    44100,
+    48000
+   ]
+  }
+ ],
+ "expect": {
+  "ac3": "bitstream",
+  "eac3": "pcm",
+  "dts": "bitstream",
+  "truehd": "pcm"
+ }
+}

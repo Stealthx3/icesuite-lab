@@ -1,0 +1,6 @@
+{
+ "description": "Receiver in standby: monitor present, ELD not valid (Icefin keeps the last result and marks it stale)",
+ "fixture": "tests/icefin/unit/fixtures/eld/standby.txt",
+ "eld_valid": false,
+ "source": "hand-made (IceFin Player Virtual AV tier, tests/icefin/avsim/profiles, 51ae2c83)"
+}

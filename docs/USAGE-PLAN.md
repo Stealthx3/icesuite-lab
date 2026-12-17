@@ -43,7 +43,6 @@ One session per 5-hour window (§6.1); no back-to-back L sessions; long builds r
 - 2026-12-17 — created; default effort medium; no slides this session.
 
 ## Handoff
-17 Dec, evening: P0 gate passed (five 14 GiB images verified; AudioCaps on the rust image: PASS), WS1 gate passed,
-server guest with Jellyfin 12.4/10.11, RomM 5.5.2 and Grimmory v3.6.0 (reboot-safe). Both gates wait for the owner.
-All guests off. Next: P1 (kit profiles from IceFin Player's avsim, the QEMU package), then scenarios (2.5).
-Lab commands need `SSH_AUTH_SOCK=` while the host's agent refuses to sign.
+17 Dec, late: P1.1 in PR #5 (45 sink profiles byte-identical to IceFin's, eARC/ARC/UAC2, `kit/check.py`).
+P0 and WS1 gates wait for the owner. All guests off. Next: 1.1b display EDIDs (edid-decode --check) and HID
+controller profiles, then the QEMU Debian package (1.3). Lab commands need `SSH_AUTH_SOCK=`.

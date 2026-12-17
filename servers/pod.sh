@@ -7,7 +7,14 @@ set -euo pipefail
 MARIADB_IMAGE="${MARIADB_IMAGE:-docker.io/library/mariadb:11.8.9}"
 secrets() { # secrets NAME VAR... : make or load NAME's generated secrets
   local f="$J/$1/secrets.env"; shift; mkdir -p "$(dirname "$f")"
-  if [ ! -s "$f" ]; then (umask 077; for v in "$@"; do printf '%s=%s\n' "$v" "$(head -c 64 /dev/urandom | LC_ALL=C tr -dc 'A-Za-z0-9' | cut -c1-32)"; done > "$f"); fi
+  if [ ! -s "$f" ]; then
+    (umask 077; for v in "$@"; do
+      # 256 random bytes keep about 62 alphanumerics after tr: cut to 32 and insist on the full length
+      local p; p="$(head -c 256 /dev/urandom | LC_ALL=C tr -dc 'A-Za-z0-9' | cut -c1-32)"
+      [ "${#p}" -eq 32 ] || { echo "server: could not generate a 32-character secret" >&2; exit 1; }
+      printf '%s=%s\n' "$v" "$p"
+    done > "$f") || return 1
+  fi
   # shellcheck disable=SC1090
   . "$f"
 }

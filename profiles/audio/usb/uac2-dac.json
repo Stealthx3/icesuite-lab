@@ -1,0 +1,29 @@
+{
+ "description": "USB Audio Class 2 DAC: stereo PCM up to 384 kHz and 32 bits, no compressed formats. Players must send PCM and may use the DAC's high rates",
+ "source": "hand-made (icesuite-lab, 17 Dec 2026): the USB Audio Class 2.0 specification's capabilities as typical desktop DACs report them",
+ "kind": "usb-audio",
+ "uac": 2,
+ "channels": 2,
+ "rates": [
+  44100,
+  48000,
+  88200,
+  96000,
+  176400,
+  192000,
+  352800,
+  384000
+ ],
+ "bits": [
+  16,
+  24,
+  32
+ ],
+ "expect": {
+  "ac3": "pcm",
+  "eac3": "pcm",
+  "dts": "pcm",
+  "truehd": "pcm"
+ },
+ "layer": "not simulated yet: QEMU's usb-audio device is USB Audio Class 1 (48 kHz stereo); a UAC2 device needs layer 3 or the device guest (layer 4)"
+}

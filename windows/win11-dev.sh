@@ -52,6 +52,7 @@ cmd_build() {
   mkdir -p "$STATE"; chmod 700 "$STATE"
   # The lab account's password: random, alphanumeric (safe in XML), kept only in the host's state folder.
   [ -s "$STATE/password" ] || (umask 077; head -c 512 /dev/urandom | LC_ALL=C tr -dc 'A-Za-z0-9' | cut -c1-24 > "$STATE/password")
+  [ "$(tr -d '\n' < "$STATE/password" | wc -c)" -eq 24 ] || die "could not generate a 24-character password" 
   local tmp; tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' RETURN
   sed -e "s|@@EDITION@@|$WIN_EDITION|; s|@@HOSTNAME@@|$WIN_HOSTNAME|; s|@@USER@@|$WIN_USER|g; s|@@PASSWORD@@|$(cat "$STATE/password")|g" \
     "$ROOT/windows/autounattend.xml.in" > "$tmp/autounattend.xml"

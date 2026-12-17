@@ -18,9 +18,10 @@ def creds(name):
     if name not in c:
         c[name] = {"user": "lab", "password": secrets.token_urlsafe(18)}
         os.makedirs(J, exist_ok=True)
-        with open(CREDS, "w") as f:
+        fd = os.open(CREDS, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)   # never readable by others, not even briefly
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w") as f:
             json.dump(c, f, indent=1)
-        os.chmod(CREDS, 0o600)
     return c[name]
 
 
