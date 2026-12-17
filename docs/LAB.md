@@ -21,6 +21,7 @@ rootless podman; the Windows guest is a full VM by nature.
 | `lab-icesuite-lab-server` | `lab.server.env` | server | The shared test servers for every project on this host (`icesuite labkit server`) |
 | `lab-icesuite-lab-img-<kind>` | `lab.image.env` | img-<kind> | Short-lived: builds one base image, then is destroyed (`images/build.sh`) |
 | `lab-icesuite-lab-verify-<kind>` | `.lab/verify-<kind>.env` | verify-<kind> | Short-lived: boots a built image and runs its smoke check (`images/verify.sh`) |
+| `lab-icesuite-lab-av` | — (`hw av`) | — | The layer-3 guest: a plain QEMU process on the IceSuite QEMU with the HDMI sink, from the `hw` image; ssh on 127.0.0.1:22222; state in `~/.local/state/icesuite-lab/av/`. Counts toward the cap |
 | `lab-icesuite-lab-win11dev` | `windows/win11-dev.env` | — | The Windows 11 development guest (WS1), `windows/win11-dev.sh` |
 
 At most 3 IceSuite guests run at once on the host, across every session, counting both
@@ -45,9 +46,24 @@ is large (12 GB of memory), so never leave it running.
 - Scenarios: `icesuite labkit hw play GUEST SCENARIO [--speed N] [--repeat N]` runs `scenarios/<name>.txt` (devices,
   timed events, expectations; format in `lib/scenario.mjs`), writes a timeline to `~/.local/state/icesuite-lab/play/`,
   and with `--repeat 2` checks that both runs give the same timeline. Layer-3 devices are skipped and say so.
-- Kit, layer 3: `icesuite labkit qemu build` (the package, in a clean short-lived guest), `qemu install` and
+- Kit, layer 3 guest: `hw av up|down|status|destroy`; then `hw attach lab-icesuite-lab-av <sink profile>` (the sink's
+  ELD over QMP, checked against `/proc/asound` in the guest), `hw sinks` (every sink profile, the P1 gate's sink
+  half), and `hw play lab-icesuite-lab-av living-room` (the receiver included).
+- Kit, layer 3 package: `icesuite labkit qemu build` (the package, in a clean short-lived guest), `qemu install` and
   `qemu remove` (on a host, with sudo), `qemu check`, `qemu status`. The package installs under `/opt/icesuite-qemu`,
   beside the system QEMU, never over it.
+
+## Why the layer-3 guest is not a libvirt guest
+
+libvirt can't start `/opt/icesuite-qemu/bin/qemu-system-x86_64` on this host: the AppArmor profile of libvirt's
+daemon lets it execute only the system QEMU ("cannot execute binary …: Permission denied", on qemu:///system and
+qemu:///session alike). Even past that, each system guest's own AppArmor profile would keep its QEMU from the
+sink's ELD and capture files. Rather than loosen AppArmor, `hw av` runs the package's QEMU as a plain process under
+the user, as IceFin Player's tier runs its QEMU today. It reads a user-readable copy of the hw image
+(`icesuite-session-hw-<date>.qcow2`; the pool's images belong to libvirt-qemu), keeps its overlay in the lab pool,
+and `hw av up` and `labkit guests` count it toward the 3-guest cap. If the owner wants it as a libvirt guest
+later, that needs a local AppArmor rule for the daemon (`/etc/apparmor.d/local/`) and per-guest file access: an
+owner step, not needed for the gate.
 
 ## Which kit features need the generic kernel
 
@@ -60,7 +76,7 @@ Every base image except `hw` (`lab-base-debian13` and the five `icesuite-img-{ru
 | Display profiles, layer 1 (resolution) | the setting applies, but the guest has no display driver to use it | yes, to see it in the guest |
 | Pads over uhid (DualSense, Switch Pro) | yes: hid-playstation, hid-nintendo bind | no |
 | Pads over uinput (Xbox Series, 8BitDo Pro 2, Steam Virtual Gamepad) | no: no `/dev/uinput` | yes |
-| HDMI sinks, layer 3 (snd-hda-intel, snd-hda-codec-hdmi) | to be checked with 1.4 | likely |
+| HDMI sinks, layer 3 (snd-hda-intel, snd-hda-codec-hdmi) | no: no sound drivers (IceFin's tier found the same) | yes (the av guest runs the `hw` image) |
 
 To switch a guest: `sudo apt-get install linux-image-amd64 && sudo apt-get purge 'linux-image-*cloud*'`, then
 reboot (take a snapshot first), or start the guest from the `hw` base (`LAB_BASE=hw` in its lab.env): the generic

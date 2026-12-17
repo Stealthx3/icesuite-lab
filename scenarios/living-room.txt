@@ -1,6 +1,7 @@
 # Living room (master plan, the kit's "Together" row): a TV, a receiver and a pad.
 # The TV is switched off at the wall and back on; the receiver goes to standby; the pad is unplugged and back.
-# Not yet: the receiver (layer 3, after the IceSuite QEMU is installed: PLAN 1.4), the IR remote (rc-loopback).
+# The receiver is layer 3: on lab-icesuite-lab-av (hw av up) it runs; on any other guest it is skipped.
+# Not yet: the IR remote (rc-loopback).
 devices
   display hdr-pq-1080p
   audio avr-earc
@@ -14,7 +15,9 @@ events
 expect
   0:00 display 1920x1080 hdr
   0:00 pad dualsense
+  0:00 audio avr-earc
   0:10 display none
   0:20 display 1920x1080 hdr
+  0:30 no audio avr-earc
   0:40 no pad dualsense
   0:50 pad dualsense
