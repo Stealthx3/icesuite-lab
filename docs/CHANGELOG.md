@@ -19,4 +19,5 @@
 - Scenarios: `icesuite lab hw play` and the living-room, Deck and desk scenarios at layers 1–2 (display unplug and replug, pads, stock USB keyboard and mouse hot-plug), with replay checking; a 1280x800 panel display profile.
 - Layer 3: `icesuite lab hw av` (the guest on the IceSuite QEMU with the HDMI sink), sink profiles attached over QMP and checked in the guest, `hw sinks` (47/47), audio in scenarios; the living room with its receiver.
 - Docs: how devkit finds this plug-in (`ICESUITE_PLUGIN_PATH`), `node bin/labkit.mjs` as the form that always works, and the direct `apt-get` lines for the owner's QEMU install; `hw` in the labkit schema's image list.
+- Kit: an IR remote profile (RC-6 MCE) through rc-loopback at layer 2 (`press` events and `key` expectations in scenarios) and a 4K HDR TV profile (HDMI 2.0); the living room in full.
 - Audit: `icesuite labkit guests` reports the guest cap, paused guests, disks outside the pool and pool space.

@@ -7,6 +7,9 @@
   hw_guest.py status                                overrides in place and pads running
   hw_guest.py display-off|display-on [CONNECTOR]    force the connector disconnected (a TV off at the wall), or back
   hw_guest.py eld-verify PROFILE.json              the HDMI sink's ELD as the kernel reads it (/proc/asound) against an audio profile
+  hw_guest.py remote-setup PROFILE.json            an IR remote at layer 2: rc-loopback with the profile's keymap
+  hw_guest.py remote-press PROFILE.json KEY        send KEY as IR (ir-ctl); print the keys the kernel decodes from it
+  hw_guest.py remote-clear                         drop the keymap
   hw_guest.py snapshot                              JSON: the display (connected, preferred mode, HDR) and the input devices
   hw_guest.py need drm|uhid|uinput                  can this guest's kernel take it? (exit 1 with the reason)
 
@@ -14,7 +17,7 @@ The EDID goes in /lib/firmware/edid/ and DRM's edid_firmware parameter names it 
 driver is then unbound and bound again so it reads the EDID afresh (a debugfs override would not survive the
 driver's own re-read). It lasts until the guest reboots (re-attach after a reboot). Output is one line per fact, `ok ...` or `FAIL ...`; exit 1 on any FAIL.
 """
-import glob, json, os, subprocess, sys, time
+import glob, json, os, select, struct, subprocess, sys, time
 
 
 FW = "edid/icesuite-lab.bin"           # under /lib/firmware
@@ -161,6 +164,82 @@ def eld_verify(path):
     return 0 if not fails else 1
 
 
+# linux/input-event-codes.h: the keys IR remote profiles use
+KEYCODES = {"KEY_UP": 103, "KEY_DOWN": 108, "KEY_LEFT": 105, "KEY_RIGHT": 106, "KEY_OK": 352, "KEY_ENTER": 28,
+            "KEY_EXIT": 174, "KEY_BACK": 158, "KEY_HOME": 102, "KEY_MENU": 139, "KEY_INFO": 358, "KEY_MEDIA": 226,
+            "KEY_PLAYPAUSE": 164, "KEY_PLAY": 207, "KEY_PAUSE": 119, "KEY_STOP": 128, "KEY_FASTFORWARD": 208,
+            "KEY_REWIND": 168, "KEY_NEXT": 407, "KEY_PREVIOUS": 412, "KEY_VOLUMEUP": 115, "KEY_VOLUMEDOWN": 114,
+            "KEY_MUTE": 113, "KEY_POWER": 116}
+KEYNAMES = {v: k for k, v in KEYCODES.items()}
+
+
+def loopback():
+    """The rc-loopback device: (its rc folder, its lirc device for sending, its input event device for reading)."""
+    subprocess.run(["modprobe", "rc-loopback"], capture_output=True)
+    for _ in range(10):
+        for rc in sorted(glob.glob("/sys/class/rc/rc*")):
+            ue = open(os.path.join(rc, "uevent")).read()
+            if "DRV_NAME=rc-loopback" in ue:
+                lirc = glob.glob(os.path.join(rc, "lirc*"))
+                ev = glob.glob(os.path.join(rc, "input*", "event*"))
+                if lirc and ev:
+                    return rc, "/dev/" + os.path.basename(lirc[0]), "/dev/input/" + os.path.basename(ev[0])
+        time.sleep(0.5)
+    sys.exit("FAIL no rc-loopback device (the hw image's kernel has it; the cloud kernel does not)")
+
+
+def remote_setup(path):
+    p = json.load(open(path))
+    rc, _lirc, _ev = loopback()
+    toml = "/var/tmp/icesuite-hw/remote.toml"
+    with open(toml, "w") as f:
+        f.write(f'[[protocols]]\nname = "{p["name"]}"\nprotocol = "{p["protocol"].split("_")[0]}"\n')
+        if "_" in p["protocol"]:
+            f.write(f'variant = "{p["protocol"]}"\n')
+        f.write("[protocols.scancodes]\n" + "".join(f'{v} = "{k}"\n' for k, v in p["keymap"].items()))
+    r = subprocess.run(["ir-keytable", "-s", os.path.basename(rc), "-c", "-w", toml], capture_output=True, text=True)
+    ok = r.returncode == 0
+    print(f"{'ok  ' if ok else 'FAIL'} {os.path.basename(rc)} (rc-loopback): {len(p['keymap'])} keys, protocol {p['protocol']}"
+          + ("" if ok else f": {r.stderr.strip()}"))
+    return 0 if ok else 1
+
+
+def remote_press(path, key):
+    p = json.load(open(path))
+    if key not in p["keymap"]:
+        sys.exit(f"FAIL {key} is not on {p['name']}")
+    _rc, lirc, ev = loopback()
+    fd = os.open(ev, os.O_RDONLY | os.O_NONBLOCK)
+    try:
+        while select.select([fd], [], [], 0)[0]:
+            os.read(fd, 24 * 64)   # drop anything pending
+        subprocess.run(["ir-ctl", "-d", lirc, "-S", f"{p['protocol']}:{p['keymap'][key]}"], check=True, capture_output=True)
+        keys, end = [], time.monotonic() + 2
+        while time.monotonic() < end:
+            if not select.select([fd], [], [], 0.2)[0]:
+                continue
+            data = os.read(fd, 24 * 64)
+            for i in range(0, len(data) - 23, 24):
+                _s, _us, typ, code, val = struct.unpack_from("<qqHHi", data, i)
+                if typ == 1 and val == 1:
+                    keys.append(KEYNAMES.get(code, f"code {code}"))
+            if keys:
+                time.sleep(0.3)   # the key-up after it
+                break
+    finally:
+        os.close(fd)
+    ok = keys == [key]
+    print(f"{'ok  ' if ok else 'FAIL'} {key} sent as {p['protocol']}:{p['keymap'][key]}; the kernel decoded {keys or 'nothing'}")
+    return 0 if ok else 1
+
+
+def remote_clear():
+    rc, _l, _e = loopback()
+    subprocess.run(["ir-keytable", "-s", os.path.basename(rc), "-c"], capture_output=True)
+    print(f"ok   {os.path.basename(rc)} keymap cleared")
+    return 0
+
+
 def snapshot():
     st = {"display": None, "ids": [], "inputs": []}
     conns = sorted(glob.glob("/sys/class/drm/card*-Virtual-*"))
@@ -256,6 +335,12 @@ def main(a):
         return display_force(a[0] == "display-on", *a[1:])
     if a[:1] == ["eld-verify"] and len(a) == 2:
         return eld_verify(a[1])
+    if a[:1] == ["remote-setup"] and len(a) == 2:
+        return remote_setup(a[1])
+    if a[:1] == ["remote-press"] and len(a) == 3:
+        return remote_press(a[1], a[2])
+    if a == ["remote-clear"]:
+        return remote_clear()
     if a == ["snapshot"]:
         return snapshot()
     if a == ["status"]:

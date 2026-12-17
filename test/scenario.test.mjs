@@ -57,3 +57,14 @@ test('audio: expectations on the sink\'s ELD, and skipped where layer 3 is not t
   assert.ok(skipped.every((x) => x.ok && x.skipped));
   assert.throws(() => scn.parse('devices\n  pad p\nexpect\n  0:00 audio p'), /not an audio device/);
 });
+
+test('remote: press events and key expectations', () => {
+  const sc = scn.parse('devices\n  remote r\n  pad p\nevents\n  0:05 press r KEY_OK\nexpect\n  0:05 key KEY_OK\n');
+  assert.deepEqual(sc.events[0], { t: 5, action: 'press', device: 'r', kind: 'remote', key: 'KEY_OK' });
+  const tl = [{ t: 0, event: 'start', state: {} }, { t: 5, event: 'press r KEY_OK', state: { keys: ['KEY_OK'] } }];
+  assert.equal(scn.check(sc, tl)[0].ok, true);
+  assert.match(scn.check(sc, [tl[0], { ...tl[1], state: { keys: ['KEY_OK', 'KEY_OK'] } }])[0].line, /saw KEY_OK KEY_OK/);
+  assert.throws(() => scn.parse('devices\n  pad p\nevents\n  0:05 press p KEY_OK'), /press goes with a remote/);
+  assert.throws(() => scn.parse('devices\n  remote r\nevents\n  0:05 press r ok'), /press REMOTE KEY_NAME/);
+  assert.throws(() => scn.parse('devices\n  remote r\nexpect\n  0:05 key KEY_OK'), /no press at 0:05/);
+});

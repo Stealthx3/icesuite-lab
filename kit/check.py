@@ -11,6 +11,7 @@ Display: the stored EDID equals what kit/edid.py builds from the profile's spec,
 `edid-decode --check` passes with no warnings, and an HDR display (and only one) has the HDR static metadata block.
 Input: a uhid pad's HID report descriptor parses (kit/hid.py) to a game pad with exactly the reports the profile
 lists; a uinput pad has the standard buttons and axes; each names the family a player should call it.
+An IR remote (transport ir): a protocol ir-ctl can send and KEY_* names on distinct scancodes.
 
   kit/check.py [--edid-decode auto|required|off]   auto (default) skips edid-decode when it is not installed;
                                                     CI and the lab use required
@@ -125,7 +126,34 @@ def check_display(p):
     return errs
 
 
+IR_PROTOCOLS = {"rc5", "rc6_0", "rc6_mce", "nec", "necx", "nec32", "sony12", "sony15", "sony20", "jvc", "sanyo", "sharp"}
+
+
+def check_remote(p):
+    """An IR remote: a protocol ir-ctl can send and a keymap of KEY_* names to distinct scancodes."""
+    errs = []
+    if p.get("protocol") not in IR_PROTOCOLS:
+        errs.append(f"protocol must be one of {sorted(IR_PROTOCOLS)}")
+    km = p.get("keymap") or {}
+    if not km:
+        errs.append("missing keymap")
+    for k, v in km.items():
+        if not k.startswith("KEY_"):
+            errs.append(f"keymap key {k} is not a KEY_* name")
+        try:
+            int(v, 16)
+        except (TypeError, ValueError):
+            errs.append(f"{k}: scancode {v!r} is not hex")
+    if len(set(km.values())) != len(km):
+        errs.append("two keys share a scancode")
+    if p.get("expect", {}).get("family") != "remote":
+        errs.append("expect.family must be remote")
+    return errs
+
+
 def check_input(p):
+    if p.get("transport") == "ir":
+        return [f"missing {k}" for k in ("name",) if not p.get(k)] + check_remote(p)
     errs = [f"missing {k}" for k in ("name", "vendor", "product", "transport") if not p.get(k)]
     for k in ("vendor", "product", "version"):
         v = p.get(k, "")

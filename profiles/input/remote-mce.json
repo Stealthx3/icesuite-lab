@@ -1,0 +1,27 @@
+{
+  "description": "A Windows Media Center (RC-6 MCE) IR remote, the common HTPC remote: its navigation, playback and volume keys, decoded by the guest's kernel (rc-loopback sends the IR; the keymap turns scancodes into keys). KEY_EXIT is the remote's Back button",
+  "source": "Linux kernel drivers/media/rc/keymaps/rc-rc6-mce.c (GPL-2.0), as v4l-utils 1.30.1 ships it in /lib/udev/rc_keymaps/rc6_mce.toml; a subset of its scancodes",
+  "name": "IceSuite MCE remote",
+  "transport": "ir",
+  "protocol": "rc6_mce",
+  "keymap": {
+    "KEY_UP": "0x800f041e",
+    "KEY_DOWN": "0x800f041f",
+    "KEY_LEFT": "0x800f0420",
+    "KEY_RIGHT": "0x800f0421",
+    "KEY_OK": "0x800f0422",
+    "KEY_EXIT": "0x800f0423",
+    "KEY_INFO": "0x800f040f",
+    "KEY_MEDIA": "0x800f040d",
+    "KEY_PLAYPAUSE": "0x800f046e",
+    "KEY_PLAY": "0x800f0416",
+    "KEY_PAUSE": "0x800f0418",
+    "KEY_STOP": "0x800f0419",
+    "KEY_VOLUMEUP": "0x800f0410",
+    "KEY_VOLUMEDOWN": "0x800f0411",
+    "KEY_MUTE": "0x800f040e"
+  },
+  "expect": {
+    "family": "remote"
+  }
+}
