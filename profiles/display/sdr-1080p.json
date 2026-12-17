@@ -1,0 +1,25 @@
+{
+  "description": "The SDR display of IceFin Player's headless HDR tests (row sdr-display): 1920x1080 at 60 Hz, no HDR static metadata, default colorimetry",
+  "source": "IceFin Player tests/icefin/web/hdr_protocol.py: Weston's headless output, eotf-mode=sdr, colorimetry-mode=default, 1920x1080; gamescope_hdr.py: --backend headless -W 1920 -H 1080 without --hdr-enabled (fe850dbb)",
+  "spec": {
+    "vics": [
+      16,
+      4,
+      1
+    ],
+    "size_mm": [
+      1210,
+      680
+    ],
+    "product": 4096,
+    "monitor_name": "IceSuite SDR"
+  },
+  "expect": {
+    "display": "sdr",
+    "HDR10": "sdr-tonemapped",
+    "HLG": "sdr-tonemapped",
+    "DOVIWithHDR10": "sdr-tonemapped",
+    "SDR": "sdr"
+  },
+  "edid": "00ffffffffffff0031d800100000000000240103807944780eee91a3544c99260f505420000081c00101010101010101010101010101023a801871382d40582c4500baa84200001e000000fd003b3d1e450f000a202020202020000000fc004963655375697465205344520a00000010000000000000000000000000000001fe02031bc143100401230907078301000067030c001000001ee2004b0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000038"
+}

@@ -1,0 +1,49 @@
+{
+  "description": "Switch Pro Controller over USB (uhid): hid-nintendo binds after the USB handshake; reports of the real sizes",
+  "source": "IceFin Player tests/icefin/web/vpads.py (fe850dbb)",
+  "name": "Nintendo Co., Ltd. Pro Controller",
+  "bus": "usb",
+  "vendor": "057e",
+  "product": "2009",
+  "version": "0200",
+  "transport": "uhid",
+  "hid": {
+    "rdesc": "05010905a1010600ff150026ff00750885300920963f00810285210921963f00810285810922963f00810285010923963000910285100924963000910285800925963f009102c0",
+    "usage": "game pad",
+    "reports": [
+      {
+        "kind": "input",
+        "id": "0x30",
+        "bytes": 63
+      },
+      {
+        "kind": "input",
+        "id": "0x21",
+        "bytes": 63
+      },
+      {
+        "kind": "input",
+        "id": "0x81",
+        "bytes": 63
+      },
+      {
+        "kind": "output",
+        "id": "0x01",
+        "bytes": 48
+      },
+      {
+        "kind": "output",
+        "id": "0x10",
+        "bytes": 48
+      },
+      {
+        "kind": "output",
+        "id": "0x80",
+        "bytes": 63
+      }
+    ]
+  },
+  "expect": {
+    "family": "nintendo"
+  }
+}

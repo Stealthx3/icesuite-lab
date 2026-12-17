@@ -7,14 +7,20 @@ Audio (HDMI): the profile builds an ELD (kit/eld.py), the ELD parses back to the
 and speaker allocation, "expect" names the four passthrough codecs, and for public profiles it equals the rule
 in kit/edid_profiles.py (expect_for). Audio (USB): the fields a UAC device profile needs. Every profile has a
 description and names its source; every public one is listed in its SOURCES.md.
-Display EDIDs (edid-decode --check) and HID descriptors join when those profiles arrive (PLAN 1.1).
+Display: the stored EDID equals what kit/edid.py builds from the profile's spec, every block's checksum holds,
+`edid-decode --check` passes with no warnings, and an HDR display (and only one) has the HDR static metadata block.
+Input: a uhid pad's HID report descriptor parses (kit/hid.py) to a game pad with exactly the reports the profile
+lists; a uinput pad has the standard buttons and axes; each names the family a player should call it.
+
+  kit/check.py [--edid-decode auto|required|off]   auto (default) skips edid-decode when it is not installed;
+                                                    CI and the lab use required
 """
-import json, os, sys
+import json, os, shutil, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..", "profiles")
 sys.path.insert(0, HERE)
-import eld, edid_profiles  # noqa: E402
+import edid, eld, edid_profiles, hid  # noqa: E402
 
 CODECS = {v: k for k, v in eld.CODING.items()}
 RATES = {v: k for k, v in eld.RATES.items()}
@@ -71,7 +77,92 @@ def check_usb(p):
     return errs
 
 
+EDID_DECODE = "auto"
+FAMILIES = {"xbox", "playstation", "nintendo"}
+PAD_KEYS = {"BTN_A", "BTN_B", "BTN_X", "BTN_Y", "BTN_TL", "BTN_TR", "BTN_SELECT", "BTN_START", "BTN_MODE",
+            "BTN_THUMBL", "BTN_THUMBR"}
+PAD_ABS = {"ABS_X", "ABS_Y", "ABS_RX", "ABS_RY", "ABS_Z", "ABS_RZ", "ABS_HAT0X", "ABS_HAT0Y"}
+
+
+def edid_decode(data):
+    """edid-decode --check on the bytes: [] when it passes with no warnings, else its failure and warning lines."""
+    with tempfile.NamedTemporaryFile(suffix=".bin") as f:
+        f.write(data)
+        f.flush()
+        r = subprocess.run(["edid-decode", "--check", f.name], capture_output=True, text=True)
+    out = r.stdout + r.stderr
+    bad, section = [], False
+    for ln in out.splitlines():
+        if ln.startswith(("Failures:", "Warnings:")):
+            section = ln[:-1]
+        elif ln.startswith("EDID conformity"):
+            section = False
+        elif section and ln.startswith("  "):
+            bad.append(f"{section[:-1].lower()}: {ln.strip()}")
+    if (r.returncode or "EDID conformity: PASS" not in out) and not bad:
+        bad = [f"edid-decode exit {r.returncode}, no PASS"]
+    return bad, out
+
+
+def check_display(p):
+    errs = []
+    data = bytes.fromhex(p["edid"])
+    if data != edid.build(p["spec"]):
+        errs.append("edid differs from what kit/edid.py builds from spec (run kit/edid.py write)")
+    if len(data) % 128 or data[:8] != bytes.fromhex("00ffffffffffff00"):
+        errs.append("not an EDID (header or length)")
+    for i in range(0, len(data), 128):
+        if sum(data[i:i + 128]) & 0xFF:
+            errs.append(f"block {i // 128} checksum")
+    hdr = bool(p["spec"].get("hdr"))
+    if p.get("expect", {}).get("display") != ("hdr" if hdr else "sdr"):
+        errs.append("expect.display must say hdr exactly when spec has hdr")
+    if EDID_DECODE == "required" or (EDID_DECODE == "auto" and shutil.which("edid-decode")):
+        bad, out = edid_decode(data)
+        errs += [f"edid-decode: {b}" for b in bad]
+        if ("HDR Static Metadata Data Block" in out) != hdr:
+            errs.append("edid-decode: HDR static metadata block present/absent against spec")
+    return errs
+
+
+def check_input(p):
+    errs = [f"missing {k}" for k in ("name", "vendor", "product", "transport") if not p.get(k)]
+    for k in ("vendor", "product", "version"):
+        v = p.get(k, "")
+        if len(v) != 4 or any(c not in "0123456789abcdef" for c in v):
+            errs.append(f"{k} must be four lower-case hex digits")
+    if p.get("expect", {}).get("family") not in FAMILIES:
+        errs.append(f"expect.family must be one of {sorted(FAMILIES)}")
+    if p.get("transport") == "uhid":
+        page, usage, reports = hid.parse(bytes.fromhex(p["hid"]["rdesc"]))
+        if (page, usage) not in ((0x01, 0x04), (0x01, 0x05)):
+            errs.append(f"top-level usage {page:#x}/{usage:#x} is not a joystick or game pad")
+        listed = {(r["kind"], int(r["id"], 16)): r["bytes"] for r in p["hid"]["reports"]}
+        if listed != reports:
+            errs.append(f"reports in the descriptor {sorted(reports.items())} differ from the profile's list")
+    elif p.get("transport") == "uinput":
+        ev = p.get("evdev", {})
+        if not PAD_KEYS <= set(ev.get("keys", [])):
+            errs.append(f"missing buttons {sorted(PAD_KEYS - set(ev.get('keys', [])))}")
+        ax = ev.get("abs", {})
+        if set(ax) != PAD_ABS:
+            errs.append(f"axes must be {sorted(PAD_ABS)}")
+        errs += [f"{a}: min >= max" for a, r in ax.items() if r[0] >= r[1]]
+    else:
+        errs.append("transport must be uhid or uinput")
+    return errs
+
+
 def main():
+    global EDID_DECODE
+    if "--edid-decode" in sys.argv:
+        EDID_DECODE = sys.argv[sys.argv.index("--edid-decode") + 1]
+        if EDID_DECODE not in ("auto", "required", "off"):
+            print("check: --edid-decode auto|required|off")
+            return 2
+    if EDID_DECODE == "required" and not shutil.which("edid-decode"):
+        print("check: edid-decode is required and not installed")
+        return 1
     fails, n = 0, 0
     for dirpath, _dirs, files in sorted(os.walk(ROOT)):
         sources = open(os.path.join(dirpath, "SOURCES.md")).read() if "SOURCES.md" in files else ""
@@ -85,6 +176,10 @@ def main():
                     errs += check_hdmi(path, p, os.path.basename(dirpath) == "public", sources)
                 elif os.sep + "audio" + os.sep + "usb" in path:
                     errs += check_usb(p)
+                elif os.sep + "display" + os.sep in path:
+                    errs += check_display(p)
+                elif os.sep + "input" + os.sep in path:
+                    errs += check_input(p)
             except Exception as e:  # noqa: BLE001 — a profile that can't be read is a failure, not a crash
                 errs = [f"{type(e).__name__}: {e}"]
             for e in errs:
