@@ -24,6 +24,7 @@ Project default effort (`.claude/settings.json` → `effortLevel`): medium
 | image smoke | `icesuite labkit image smoke KIND` (images/verify.sh) | shared | booting a fresh guest from a new image and running its smoke check by hand |
 | space floor | lib/space.sh | project | checking the lab drive by hand before a build |
 | win11-dev | windows/win11-dev.sh | shared | building and driving a Windows guest by hand |
+| hw | `icesuite lab hw attach/detach/list` (lib/hw.mjs, kit/hw_guest.py, kit/pad.py) | shared | IceFin's per-test EDID and pad set-up inside its own guests |
 Candidates to watch: none
 
 ## Pacing (D)
@@ -44,6 +45,7 @@ One session per 5-hour window (§6.1); no back-to-back L sessions; long builds r
 - 2026-12-17 — created; default effort medium; no slides this session.
 - 2026-12-17 — new tool: `image smoke` (images/verify.sh), after the boot-and-smoke check was done by hand once; used for all five images.
 - 2026-12-17 — P1.1b (session 4 start): opus/medium; no slides; tool candidates none (`kit/check.py` already covers the new profiles).
+- 2026-12-17 — 1.2: opus/medium; no slides; new shared tool `hw` (the kit's own deliverable).
 
 ## Handoff
 17 Dec, checkpoint: in main are P0 (gate waiting for the owner), WS1 (gate waiting), the server guest (Jellyfin

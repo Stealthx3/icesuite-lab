@@ -1,0 +1,152 @@
+#!/usr/bin/env python3
+"""hw_guest.py — the guest side of `icesuite lab hw` (kit layer 2). Python 3 stdlib only; run as root.
+
+  hw_guest.py display-attach EDID.bin [CONNECTOR [PROFILE]]   the EDID on a connector (default: the first Virtual-*)
+  hw_guest.py display-detach [CONNECTOR]            drop the override; the device's own EDID comes back
+  hw_guest.py pad-verify PROFILE.json               wait for the pad to appear; print what the kernel made of it
+  hw_guest.py status                                overrides in place and pads running
+  hw_guest.py need drm|uhid|uinput                  can this guest's kernel take it? (exit 1 with the reason)
+
+The EDID goes in /lib/firmware/edid/ and DRM's edid_firmware parameter names it for the connector; the card's
+driver is then unbound and bound again so it reads the EDID afresh (a debugfs override would not survive the
+driver's own re-read). It lasts until the guest reboots (re-attach after a reboot). Output is one line per fact, `ok ...` or `FAIL ...`; exit 1 on any FAIL.
+"""
+import glob, json, os, subprocess, sys, time
+
+
+FW = "edid/icesuite-lab.bin"           # under /lib/firmware
+PARAM = "/sys/module/drm/parameters/edid_firmware"
+MARK = "/var/tmp/icesuite-hw/display"   # which profile is on, for status
+
+
+def connector(name=None):
+    conns = sorted(glob.glob("/sys/class/drm/card*-*"))
+    pick = [c for c in conns if (name and c.endswith("-" + name)) or (not name and "-Virtual-" in c)]
+    if not pick:
+        sys.exit(f"FAIL no connector {name or 'Virtual-*'} (found: {[os.path.basename(c) for c in conns]})")
+    return pick[0]
+
+
+def rebind(sysdir):
+    """Unbind and bind the card's driver, so it reads the connector's EDID again (through drm.edid_firmware).
+    virtio-gpu's driver sits on the virtio device under the PCI one."""
+    card = os.path.dirname(sysdir) if os.path.basename(os.path.dirname(sysdir)).startswith("card") else \
+        os.path.join("/sys/class/drm", os.path.basename(sysdir).split("-")[0])
+    dev = os.path.realpath(os.path.join(card, "device"))
+    sub = glob.glob(os.path.join(dev, "virtio*"))
+    if sub and os.path.exists(os.path.join(sub[0], "driver")):
+        dev = sub[0]
+    drv = os.path.realpath(os.path.join(dev, "driver"))
+    with open(os.path.join(drv, "unbind"), "w") as f:
+        f.write(os.path.basename(dev))
+    time.sleep(1)
+    with open(os.path.join(drv, "bind"), "w") as f:
+        f.write(os.path.basename(dev))
+    for _ in range(20):
+        time.sleep(0.5)
+        if os.path.exists(sysdir):
+            return
+
+
+def display_attach(path, name=None, profile=None):
+    data = open(path, "rb").read()
+    sysdir = connector(name)
+    conn = os.path.basename(sysdir).split("-", 1)[1]
+    os.makedirs(os.path.dirname("/lib/firmware/" + FW), exist_ok=True)
+    with open("/lib/firmware/" + FW, "wb") as f:
+        f.write(data)
+    with open(PARAM, "w") as f:
+        f.write(f"{conn}:{FW}")
+    rebind(sysdir)
+    seen = open(os.path.join(sysdir, "edid"), "rb").read()
+    modes = open(os.path.join(sysdir, "modes")).read().split()
+    with open(MARK, "w") as f:
+        f.write(f"{conn} {profile or os.path.basename(path)}\n")
+    print(f"{'ok  ' if seen == data else 'FAIL'} {os.path.basename(sysdir)} reports the profile's EDID ({len(seen)} bytes)")
+    print(f"ok   modes: {' '.join(dict.fromkeys(modes))}")
+    return 0 if seen == data else 1
+
+
+def display_detach(name=None):
+    sysdir = connector(name)
+    with open(PARAM, "w") as f:
+        f.write("\n")   # an empty write never reaches sysfs
+    for x in ("/lib/firmware/" + FW, MARK):
+        if os.path.exists(x):
+            os.remove(x)
+    rebind(sysdir)
+    print(f"ok   {os.path.basename(sysdir)} back to the device's own EDID")
+    return 0
+
+
+def pad_verify(path):
+    p = json.load(open(path))
+    vid, pid = p["vendor"].upper(), p["product"].upper()
+    for _ in range(20):
+        if p["transport"] == "uhid":
+            devs = glob.glob(f"/sys/bus/hid/devices/0003:{vid}:{pid}.*")
+            for d in devs:
+                rd = open(os.path.join(d, "report_descriptor"), "rb").read()
+                drv = os.path.basename(os.path.realpath(os.path.join(d, "driver"))) if os.path.exists(os.path.join(d, "driver")) else "none"
+                ok = rd == bytes.fromhex(p["hid"]["rdesc"])
+                print(f"{'ok  ' if ok else 'FAIL'} HID {os.path.basename(d)}: report descriptor "
+                      f"{'matches' if ok else 'differs'}; driver {drv}")
+                return 0 if ok else 1
+        else:
+            blocks = open("/proc/bus/input/devices").read().split("\n\n")
+            for b in blocks:
+                if f"Vendor={p['vendor']} Product={p['product']}" in b and f'Name="{p["name"]}"' in b:
+                    handlers = [ln.split("=", 1)[1] for ln in b.splitlines() if ln.startswith("H: Handlers=")]
+                    print(f"ok   evdev {p['name']} ({p['vendor']}:{p['product']}): {handlers[0] if handlers else ''}")
+                    return 0
+        time.sleep(0.5)
+    print(f"FAIL {p['name']} ({p['vendor']}:{p['product']}) did not appear")
+    return 1
+
+
+def status():
+    if os.path.exists(MARK):
+        conn, prof = open(MARK).read().split()
+        print(f"display {conn}: {prof} (drm.edid_firmware={open(PARAM).read().strip()})")
+    r = subprocess.run(["systemctl", "list-units", "--plain", "--no-legend", "icesuite-hw-*"], capture_output=True, text=True)
+    for ln in r.stdout.splitlines():
+        print(f"pad {ln.split()[0].removeprefix('icesuite-hw-').removesuffix('.service')}: {ln.split()[3]}")
+    return 0
+
+
+CLOUD = ("Debian's cloud kernel ({}) has none: install the generic kernel (linux-image-amd64) in the guest, "
+         "or use a base with it")
+
+
+def need(what):
+    rel = os.uname().release
+    mod = {"uhid": "uhid", "uinput": "uinput", "drm": "virtio_gpu"}[what]
+    subprocess.run(["modprobe", mod], capture_output=True)
+    ok = {"uhid": lambda: os.path.exists("/dev/uhid"), "uinput": lambda: os.path.exists("/dev/uinput"),
+          "drm": lambda: bool(glob.glob("/sys/class/drm/card*-*"))}[what]()
+    if ok:
+        print(f"ok   {what}")
+        return 0
+    why = {"uhid": "no /dev/uhid", "uinput": "no /dev/uinput (CONFIG_INPUT_UINPUT)",
+           "drm": "no DRM connectors (no virtio-gpu driver)"}[what]
+    print(f"FAIL {why}: " + (CLOUD.format(rel) if "cloud" in rel else f"kernel {rel}"))
+    return 1
+
+
+def main(a):
+    if a[:1] == ["display-attach"] and len(a) in (2, 3, 4):
+        return display_attach(*a[1:])
+    if a[:1] == ["display-detach"] and len(a) in (1, 2):
+        return display_detach(*a[1:])
+    if a[:1] == ["pad-verify"] and len(a) == 2:
+        return pad_verify(a[1])
+    if a[:1] == ["need"] and len(a) == 2 and a[1] in ("drm", "uhid", "uinput"):
+        return need(a[1])
+    if a == ["status"]:
+        return status()
+    print(__doc__.strip())
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

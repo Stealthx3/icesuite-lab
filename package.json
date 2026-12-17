@@ -29,7 +29,8 @@
         "server",
         "image",
         "win",
-        "guests"
+        "guests",
+        "hw"
       ]
     },
     "audit": "bin/labkit.mjs guests --json",
