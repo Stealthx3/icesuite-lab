@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 // icesuite labkit — icesuite-lab's commands, as an icesuite-devkit plug-in.
-// devkit 1.2.0+ forwards `icesuite lab server|image|win|guests …` here (package.json → icesuite.lab), and
+// devkit 1.2.0+ forwards `icesuite lab server|image|win|guests|hw …` here (package.json → icesuite.lab), and
 // `icesuite audit` runs `guests --json`. `icesuite labkit …` keeps working for devkit 1.1.0 and earlier.
 //
 //   icesuite labkit server provision|up [id…]|down [id…]|status|ports|url ID|reset [id…] [--port ID=PORT]
 //   icesuite labkit image list | build KIND | smoke KIND [VOLUME]
 //   icesuite labkit win build|up|down|check|status
 //   icesuite labkit guests [--json] [--max 3]
+//   icesuite labkit hw list [GUEST] | attach GUEST PROFILE [--layer 1|2] | detach GUEST [PROFILE]   (--uri URI)
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -14,6 +15,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { planPorts, listeningPorts, findServer } from '../lib/ports.mjs';
 import { parseList, findings, toMarkdown } from '../lib/guests.mjs';
+import * as hw from '../lib/hw.mjs';
 
 const PKG = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ROOT = process.env.ICESUITE_ROOT || process.cwd();
@@ -165,12 +167,136 @@ function guestsCmd(args) {
   process.exit(!args.includes('--json') && f.some((x) => x.level === 'fail') ? 1 : 0);
 }
 
+// ---- hw (the virtual hardware kit, layers 1-2) ---------------------------------------------------------
+function hwCmd(args) {
+  const opt = (k) => { const i = args.indexOf(k); return i >= 0 ? args.splice(i, 2)[1] : undefined; };
+  const uri = opt('--uri') || 'qemu:///system';
+  const asked = opt('--layer');
+  const [sub = 'list', guest, ref] = args;
+  const root = path.join(PKG, 'profiles');
+  const V = (...a) => sh('virsh', ['-q', '-c', uri, ...a]);
+  const stateFile = guest && path.join(STATE, 'hw', `${guest}.json`);
+  const load = () => (fs.existsSync(stateFile) ? JSON.parse(fs.readFileSync(stateFile, 'utf8')) : { attached: [] });
+  const save = (st) => { fs.mkdirSync(path.dirname(stateFile), { recursive: true }); fs.writeFileSync(stateFile, JSON.stringify(st, null, 1) + '\n'); };
+  const want = (g) => {
+    if (!hw.guestAllowed(g)) die(`hw works on lab guests (lab-*), never ${g}`);
+    if (V('dominfo', g).status !== 0) die(`no guest ${g} on ${uri}`);
+  };
+  const running = (g) => V('domstate', g).stdout.trim() === 'running';
+  const ssh = (g) => {
+    const ip = (V('domifaddr', g, '--source', 'lease').stdout.match(/ipv4\s+([\d.]+)/) || [])[1] || die(`no IP for ${g} (is it running?)`);
+    const key = (process.env.LAB_SSH_KEY || path.join(os.homedir(), '.ssh', 'id_ed25519.pub')).replace(/\.pub$/, '');
+    const o = ['-i', key, '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null', '-o', 'LogLevel=ERROR', '-o', 'ConnectTimeout=5'];
+    const at = `${process.env.LAB_USER || 'lab'}@${ip}`;
+    const run = (cmd, { quiet = false } = {}) => {
+      const r = spawnSync('ssh', [...o, at, cmd], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
+      if (!quiet) process.stdout.write(r.stdout);
+      return r;
+    };
+    const put = (files) => {
+      run('mkdir -p /var/tmp/icesuite-hw');
+      const r = spawnSync('scp', [...o, '-q', ...files, `${at}:/var/tmp/icesuite-hw/`], { stdio: 'inherit' });
+      if (r.status !== 0) die('copying the kit into the guest failed');
+    };
+    return { run, put };
+  };
+  const kit = (f) => path.join(PKG, 'kit', f);
+
+  if (sub === 'list') {
+    if (!guest) {
+      for (const p of hw.listProfiles(root)) {
+        const l = hw.LAYERS[p.kind];
+        console.log(`${p.id.padEnd(48)} ${p.kind.padEnd(11)} layers ${l.layers.join(',') || '-'}`);
+      }
+      return;
+    }
+    want(guest);
+    const st = load();
+    const res = hw.resolutionOf(V('dumpxml', '--inactive', guest).stdout);
+    console.log(`${guest}: ${running(guest) ? 'running' : 'not running'}; display resolution ${res ? res.join('x') : 'default'} (definition)`);
+    for (const a of st.attached) console.log(`  ${a.profile} (layer ${a.layer}, ${a.at})`);
+    if (!st.attached.length) console.log('  nothing attached');
+    if (running(guest)) ssh(guest).run('test -f /var/tmp/icesuite-hw/hw_guest.py && sudo python3 /var/tmp/icesuite-hw/hw_guest.py status | sed "s/^/  live: /" || true');
+    return;
+  }
+  if (sub !== 'attach' && sub !== 'detach') die(`unknown hw command "${sub}"`, 2);
+  if (!guest) die(`usage: icesuite lab hw ${sub} GUEST ${sub === 'attach' ? 'PROFILE [--layer N]' : '[PROFILE]'}`, 2);
+  want(guest);
+  const st = load();
+
+  if (sub === 'attach') {
+    if (!ref) die('usage: icesuite lab hw attach GUEST PROFILE [--layer N]', 2);
+    let p;
+    try { p = hw.findProfile(root, ref); } catch (e) { die(e.message); }
+    let layer;
+    try { layer = hw.pickLayer(p.kind, asked); } catch (e) { die(e.message); }
+    if (layer === 3) die(hw.LAYERS[p.kind].note);
+    if (p.kind === 'display' && st.attached.some((a) => a.kind === 'display' && a.profile !== p.id)) {
+      die(`${guest} already has a display attached; hw detach ${guest} first`);
+    }
+    if (p.kind === 'display' && layer === 1) {
+      const [w, h] = hw.displaySize(p.data.spec);
+      let xml;
+      try { xml = hw.setResolution(V('dumpxml', '--inactive', guest).stdout, w, h); } catch (e) { die(e.message); }
+      const tmp = path.join(os.tmpdir(), `icesuite-hw-${process.pid}.xml`);
+      fs.writeFileSync(tmp, xml);
+      const r = V('define', tmp); fs.rmSync(tmp);
+      if (r.status !== 0) die(`virsh define failed: ${r.stderr.trim()}`);
+      console.log(`hw: ${guest}'s display is ${w}x${h} from its next boot (layer 1; QEMU's own SDR EDID, not the profile's bytes)`);
+    } else {
+      if (!running(guest)) die(`${guest} is not running: layer 2 works inside the guest (icesuite lab up first)`);
+      const g = ssh(guest);
+      if (p.kind === 'display') {
+        if (!/<model type=['"]virtio['"]/.test(V('dumpxml', guest).stdout)) die(`${guest}'s video is not virtio`);
+        const bin = path.join(os.tmpdir(), `${p.name}.bin`);
+        const r = sh('python3', [kit('edid.py'), 'build', p.path, bin]);
+        if (r.status !== 0) die(`kit/edid.py build failed: ${r.stderr}`);
+        g.put([kit('hw_guest.py'), bin]); fs.rmSync(bin);
+        if (g.run('sudo python3 /var/tmp/icesuite-hw/hw_guest.py need drm').status !== 0) die(`${guest} can't take a display profile at layer 2`);
+        if (g.run(`sudo python3 /var/tmp/icesuite-hw/hw_guest.py display-attach /var/tmp/icesuite-hw/${p.name}.bin Virtual-1 ${p.id}`).status !== 0) die('the guest does not report the profile\'s EDID');
+      } else {
+        g.put([kit('hw_guest.py'), kit('pad.py'), p.path]);
+        const unit = `icesuite-hw-${p.name}`;
+        if (g.run(`sudo python3 /var/tmp/icesuite-hw/hw_guest.py need ${p.data.transport}`).status !== 0) die(`${guest} can't take a ${p.data.transport} pad`);
+        g.run(`sudo systemctl stop ${unit} 2>/dev/null; sudo systemd-run --quiet --collect --unit=${unit} python3 /var/tmp/icesuite-hw/pad.py /var/tmp/icesuite-hw/${p.name}.json`);
+        if (g.run(`sudo python3 /var/tmp/icesuite-hw/hw_guest.py pad-verify /var/tmp/icesuite-hw/${p.name}.json`).status !== 0) die(`${p.name} did not appear in ${guest}`);
+      }
+      console.log(`hw: ${p.id} attached to ${guest} (layer 2, until the guest reboots or hw detach)`);
+    }
+    st.attached = st.attached.filter((a) => a.profile !== p.id);
+    st.attached.push({ profile: p.id, kind: p.kind, layer, at: new Date().toISOString().slice(0, 19) + 'Z' });
+    save(st);
+    return;
+  }
+
+  // detach: one profile, or everything this tool attached
+  const pick = ref ? st.attached.filter((a) => a.profile === ref || a.profile.endsWith(`/${ref}`)) : st.attached;
+  if (ref && !pick.length) die(`${ref} is not attached to ${guest} (icesuite lab hw list ${guest})`);
+  for (const a of pick) {
+    const name = a.profile.split('/').pop();
+    if (a.kind === 'display' && a.layer === 1) {
+      const tmp = path.join(os.tmpdir(), `icesuite-hw-${process.pid}.xml`);
+      fs.writeFileSync(tmp, hw.clearResolution(V('dumpxml', '--inactive', guest).stdout));
+      const r = V('define', tmp); fs.rmSync(tmp);
+      if (r.status !== 0) die(`virsh define failed: ${r.stderr.trim()}`);
+    } else if (running(guest)) {
+      ssh(guest).run(a.kind === 'display'
+        ? 'sudo python3 /var/tmp/icesuite-hw/hw_guest.py display-detach'
+        : `sudo systemctl stop icesuite-hw-${name} 2>/dev/null; echo "ok   pad ${name} stopped"`);
+    }
+    console.log(`hw: ${a.profile} detached from ${guest}${a.layer === 1 ? ' (from its next boot)' : ''}`);
+  }
+  st.attached = st.attached.filter((a) => !pick.includes(a));
+  save(st);
+}
+
 const [cmd, ...rest] = process.argv.slice(2);
 switch (cmd) {
   case 'server': serverCmd(rest); break;
   case 'image': imageCmd(rest); break;
   case 'win': winCmd(rest); break;
   case 'guests': guestsCmd(rest); break;
+  case 'hw': hwCmd(rest); break;
   case undefined: case 'help': case '--help': case '-h': {
     const src = fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n');
     console.log(src.slice(1, 10).map((l) => l.replace(/^\/\/ ?/, '')).join('\n')); break;

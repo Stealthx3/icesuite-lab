@@ -40,6 +40,10 @@ is large (12 GB of memory), so never leave it running.
 - Image: `icesuite labkit image build rust`, then `icesuite labkit image smoke rust` (a fresh guest from the newest rust image runs its smoke check)
 - Servers: `icesuite labkit server up jellyfin@12`, then `icesuite labkit server url jellyfin@12`
 - Windows: `icesuite labkit win build`, `win provision`, `win check`, `win up`, `win down`
+- Kit: `icesuite labkit hw list` (profiles and their layers), `hw attach GUEST PROFILE [--layer 1|2]`, `hw list GUEST`,
+  `hw detach GUEST [PROFILE]`. Layer 2 needs a guest kernel with DRM and uinput: Debian's cloud kernel has neither
+  (uhid pads work on it), so install `linux-image-amd64` in the guest first. What hw attached is kept in
+  `~/.local/state/icesuite-lab/hw/<guest>.json`.
 - Audit: `icesuite labkit guests` (or `--json`); with devkit 1.2.0+ also `icesuite lab guests`, and `icesuite audit` runs it
 - With devkit 1.2.0+ every `icesuite labkit X` is also `icesuite lab X`
 
@@ -56,6 +60,8 @@ is large (12 GB of memory), so never leave it running.
 
 ## Log
 
+- 2026-12-17: `lab-icesuite-lab-main` moved to Debian's generic kernel (snapshot `pre-generic-kernel` before it), so
+  it can take every layer-2 profile; `hw` tested on it (PLAN 1.2).
 - 2026-12-17: lab set up (`lab.env`, `lab.server.env`, `lab.image.env`, `windows/win11-dev.env`). No guest
   built: the lab pool's drive is full and guests on it are paused with an I/O error (parked for the owner).
 - 2026-12-17: space freed by the owner. Every build checks a 40 GB free-space floor (`lib/space.sh`,
