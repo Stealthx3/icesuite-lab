@@ -16,4 +16,5 @@
 - Kit: `icesuite lab hw list|attach|detach` for layers 1–2: a display's resolution (layer 1) or its exact EDID (layer 2), and the five pads as uhid or uinput devices in the guest (`kit/pad.py`, `kit/hw_guest.py`).
 - QEMU: the IceSuite QEMU package (QEMU 10.0.6 with `hda-hdmi-sink`, under `/opt/icesuite-qemu`), built in a clean guest; `icesuite lab qemu build|install|remove|check|status`.
 - Images: `hw`, a base for hardware tests: Debian's generic kernel as the default (DRM, uinput, vivid, rc-loopback) and the input and video tools; registered as base `hw`.
+- Scenarios: `icesuite lab hw play` and the living-room, Deck and desk scenarios at layers 1–2 (display unplug and replug, pads, stock USB keyboard and mouse hot-plug), with replay checking; a 1280x800 panel display profile.
 - Audit: `icesuite labkit guests` reports the guest cap, paused guests, disks outside the pool and pool space.

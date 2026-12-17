@@ -42,6 +42,9 @@ is large (12 GB of memory), so never leave it running.
 - Windows: `icesuite labkit win build`, `win provision`, `win check`, `win up`, `win down`
 - Kit: `icesuite labkit hw list` (profiles and their layers), `hw attach GUEST PROFILE [--layer 1|2]`, `hw list GUEST`,
   `hw detach GUEST [PROFILE]`. What hw attached is kept in `~/.local/state/icesuite-lab/hw/<guest>.json`.
+- Scenarios: `icesuite labkit hw play GUEST SCENARIO [--speed N] [--repeat N]` runs `scenarios/<name>.txt` (devices,
+  timed events, expectations; format in `lib/scenario.mjs`), writes a timeline to `~/.local/state/icesuite-lab/play/`,
+  and with `--repeat 2` checks that both runs give the same timeline. Layer-3 devices are skipped and say so.
 - Kit, layer 3: `icesuite labkit qemu build` (the package, in a clean short-lived guest), `qemu install` and
   `qemu remove` (on a host, with sudo), `qemu check`, `qemu status`. The package installs under `/opt/icesuite-qemu`,
   beside the system QEMU, never over it.

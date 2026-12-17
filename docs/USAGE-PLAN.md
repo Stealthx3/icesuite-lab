@@ -47,6 +47,7 @@ One session per 5-hour window (§6.1); no back-to-back L sessions; long builds r
 - 2026-12-17 — P1.1b (session 4 start): opus/medium; no slides; tool candidates none (`kit/check.py` already covers the new profiles).
 - 2026-12-17 — 1.2: opus/medium; no slides; new shared tool `hw` (the kit's own deliverable).
 - 2026-12-17 — 1.3: opus/medium; no slides; the QEMU build runs in the background in its own short-lived guest.
+- 2026-12-17 — 2.5 (layers 1–2): opus/medium; no slides; tool candidates none.
 
 ## Handoff
 17 Dec, checkpoint: in main are P0 (gate waiting for the owner), WS1 (gate waiting), the server guest (Jellyfin

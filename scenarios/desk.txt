@@ -1,0 +1,20 @@
+# Desk (master plan, the kit's "Together" row): an SDR monitor, a USB keyboard and a USB mouse (stock QEMU devices,
+# hot-plugged through libvirt). The mouse is unplugged and plugged back; the monitor sleeps and wakes.
+# Not yet: the headphones (no kit profile).
+devices
+  display sdr-1080p
+  stock usb-keyboard
+  stock usb-mouse
+events
+  0:10 unplug usb-mouse
+  0:20 plug usb-mouse
+  0:25 unplug display
+  0:30 plug display
+expect
+  0:00 display 1920x1080 sdr
+  0:00 input usb-keyboard
+  0:00 input usb-mouse
+  0:10 no input usb-mouse
+  0:20 input usb-mouse
+  0:25 display none
+  0:30 display 1920x1080 sdr

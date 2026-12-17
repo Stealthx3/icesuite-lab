@@ -1,0 +1,13 @@
+# Deck mode (master plan, the kit's "Together" row): a handheld's 1280x800 panel and its controls behind Steam's
+# virtual pad; Steam restarts its pad (it goes away and comes back). Not yet: the speakers (no kit profile).
+devices
+  display deck-panel-800p
+  pad steam-virtual
+events
+  0:10 unplug steam-virtual
+  0:15 plug steam-virtual
+expect
+  0:00 display 1280x800 sdr
+  0:00 pad steam-virtual
+  0:10 no pad steam-virtual
+  0:15 pad steam-virtual
