@@ -13,5 +13,7 @@ cargo install --locked cargo-deny cargo-fuzz >/dev/null 2>&1
 smoke() {
   d="$(mktemp -d)"; cargo new -q --lib "$d/smoke" && (cd "$d/smoke" && cargo test -q && cargo clippy -q -- -D warnings); rm -rf "$d"
 }
-[ "${1:-}" = smoke ] && { smoke; exit; }
-smoke && echo "image rust: ok ($(rustc --version))"
+# run smoke as a plain statement: set -e does not apply inside a function called from an && list
+if [ "${1:-}" = smoke ]; then smoke; exit 0; fi
+smoke
+echo "image rust: ok ($(rustc --version))"

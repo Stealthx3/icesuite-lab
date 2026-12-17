@@ -18,5 +18,7 @@ C
   (cd "$d" && cmake -S . -B b -G Ninja -DCMAKE_BUILD_TYPE=Release >/dev/null && cmake --build b >/dev/null && QT_QPA_PLATFORM=offscreen ./b/smoke)
   rm -rf "$d"
 }
-[ "${1:-}" = smoke ] && { smoke; exit; }
-smoke && echo "image qt: ok (Qt $(qtpaths6 --qt-version 2>/dev/null || echo 6))"
+# run smoke as a plain statement: set -e does not apply inside a function called from an && list
+if [ "${1:-}" = smoke ]; then smoke; exit 0; fi
+smoke
+echo "image qt: ok (Qt $(qtpaths6 --qt-version 2>/dev/null || echo 6))"

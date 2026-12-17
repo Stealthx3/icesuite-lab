@@ -1,29 +1,102 @@
 {
-  "_comment": "Test servers for the shared server guest (lab plan, Test servers). Pinned images; bump deliberately. 'port' is the wanted port: icesuite labkit server up remaps it when it is taken and writes the address map.",
+  "_comment": "Test servers for the shared server guest (lab plan, Test servers). Pinned images; bump deliberately. 'port' is the wanted port: icesuite labkit server up remaps it when it is taken and writes the address map. RomM and Grimmory run as podman pods with their own MariaDB (servers/pod.sh); seeds are generated in the guest.",
   "servers": [
-    { "id": "jellyfin@12",    "kind": "jellyfin", "name": "jf12",    "image": "docker.io/jellyfin/jellyfin:12.4",    "port": 8096, "abi": "12.4" },
-    { "id": "jellyfin@10.11", "kind": "jellyfin", "name": "jf1011",  "image": "docker.io/jellyfin/jellyfin:10.11.11", "port": 8096, "abi": "10.11" }
-  ],
-  "later": [
-    { "id": "romm",     "note": "P2, after the Jellyfin servers: RomM with seeded homebrew ROMs" },
-    { "id": "grimmory", "note": "P2, after the Jellyfin servers: Grimmory with seeded public-domain books" }
+    {
+      "id": "jellyfin@12",
+      "kind": "jellyfin",
+      "name": "jf12",
+      "image": "docker.io/jellyfin/jellyfin:12.4",
+      "port": 8096,
+      "abi": "12.4",
+      "internal": 8096
+    },
+    {
+      "id": "jellyfin@10.11",
+      "kind": "jellyfin",
+      "name": "jf1011",
+      "image": "docker.io/jellyfin/jellyfin:10.11.11",
+      "port": 8096,
+      "abi": "10.11",
+      "internal": 8096
+    },
+    {
+      "id": "romm@5.5",
+      "kind": "romm",
+      "name": "romm55",
+      "image": "docker.io/rommapp/romm:5.5.2",
+      "port": 8080,
+      "internal": 8080
+    },
+    {
+      "id": "grimmory@3.6",
+      "kind": "grimmory",
+      "name": "grimmory36",
+      "image": "ghcr.io/grimmory-tools/grimmory:v3.6.0",
+      "port": 6060,
+      "internal": 6060
+    }
   ],
   "repositories": [
-    { "Name": "Jellyfin Stable", "Url": "https://repo.jellyfin.org/files/plugin/manifest.json" },
-    { "Name": "IAmParadox27", "Url": "https://www.iamparadox.dev/jellyfin/plugins/manifest.json" },
-    { "Name": "n00bcodr", "Url": "https://raw.githubusercontent.com/n00bcodr/jellyfin-plugins/main/10.11/manifest.json" },
-    { "Name": "9p4 SSO", "Url": "https://raw.githubusercontent.com/9p4/jellyfin-plugin-sso/manifest-release/manifest.json" },
-    { "Name": "Intro Skipper", "Url": "https://intro-skipper.org/manifest.json" }
+    {
+      "Name": "Jellyfin Stable",
+      "Url": "https://repo.jellyfin.org/files/plugin/manifest.json"
+    },
+    {
+      "Name": "IAmParadox27",
+      "Url": "https://www.iamparadox.dev/jellyfin/plugins/manifest.json"
+    },
+    {
+      "Name": "n00bcodr",
+      "Url": "https://raw.githubusercontent.com/n00bcodr/jellyfin-plugins/main/10.11/manifest.json"
+    },
+    {
+      "Name": "9p4 SSO",
+      "Url": "https://raw.githubusercontent.com/9p4/jellyfin-plugin-sso/manifest-release/manifest.json"
+    },
+    {
+      "Name": "Intro Skipper",
+      "Url": "https://intro-skipper.org/manifest.json"
+    }
   ],
   "plugins": [
-    { "name": "Playback Reporting",   "tier": "server work" },
-    { "name": "Trakt",                "tier": "server work (scrobbler)" },
-    { "name": "LDAP Authentication",  "tier": "server work (auth)", "installed_as": "LDAP-Auth" },
-    { "name": "Intro Skipper",        "tier": "core-API data (MediaSegments)", "github": "intro-skipper/intro-skipper" },
-    { "name": "File Transformation",  "tier": "UI injection (dependency)" },
-    { "name": "Home Screen Sections", "tier": "UI injection" },
-    { "name": "Plugin Pages",         "tier": "UI injection" },
-    { "name": "JavaScript Injector",  "tier": "UI injection" },
-    { "name": "SSO Authentication",   "tier": "web login flow", "installed_as": "SSO-Auth" }
+    {
+      "name": "Playback Reporting",
+      "tier": "server work"
+    },
+    {
+      "name": "Trakt",
+      "tier": "server work (scrobbler)"
+    },
+    {
+      "name": "LDAP Authentication",
+      "tier": "server work (auth)",
+      "installed_as": "LDAP-Auth"
+    },
+    {
+      "name": "Intro Skipper",
+      "tier": "core-API data (MediaSegments)",
+      "github": "intro-skipper/intro-skipper"
+    },
+    {
+      "name": "File Transformation",
+      "tier": "UI injection (dependency)"
+    },
+    {
+      "name": "Home Screen Sections",
+      "tier": "UI injection"
+    },
+    {
+      "name": "Plugin Pages",
+      "tier": "UI injection"
+    },
+    {
+      "name": "JavaScript Injector",
+      "tier": "UI injection"
+    },
+    {
+      "name": "SSO Authentication",
+      "tier": "web login flow",
+      "installed_as": "SSO-Auth"
+    }
   ]
 }
