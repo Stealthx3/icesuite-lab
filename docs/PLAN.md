@@ -41,7 +41,8 @@ build now checks a 40 GB free-space floor first (`lib/space.sh`).
 - [x] **A.2** devkit's `icesuite audit` runs plug-in checks (devkit 1.2.0), so the lab findings join the one report
 
 ## Phase 1 — Kit and QEMU package (28 Dec – 3 Jan)
-- [ ] **1.1** The 45 sink profiles moved, plus eARC, ARC and UAC2; display and controller profiles; the conformity check
+- [x] **1.1** The 45 sink profiles moved (byte-identical ELDs to IceFin Player's), plus eARC, ARC and UAC2; the conformity check (`kit/check.py`, in CI)
+- [ ] **1.1b** Display (EDID, `edid-decode --check`) and controller (HID) profiles
 - [ ] **1.2** `hw attach`, `detach` and `list` for layers 1–2
 - [ ] **1.3** The QEMU Debian package in `/opt/icesuite-qemu` with `qemu install` and `qemu check` for layer 3
 - [ ] **1.4** Gate: IceFin Player's Virtual AV rows and the 40 public sinks give the same results through `icesuite lab hw` as through today's tier
