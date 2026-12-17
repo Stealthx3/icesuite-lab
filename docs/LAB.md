@@ -87,6 +87,7 @@ Every base image except `hw` (`lab-base-debian13` and the five `icesuite-img-{ru
 | Display profiles, layer 1 (resolution) | the setting applies, but the guest has no display driver to use it | yes, to see it in the guest |
 | Pads over uhid (DualSense, Switch Pro) | yes: hid-playstation, hid-nintendo bind | no |
 | Pads over uinput (Xbox Series, 8BitDo Pro 2, Steam Virtual Gamepad) | no: no `/dev/uinput` | yes |
+| IR remotes (rc-loopback, ir-keytable, ir-ctl) | no: no rc-loopback | yes (the `hw` image has the tools) |
 | HDMI sinks, layer 3 (snd-hda-intel, snd-hda-codec-hdmi) | no: no sound drivers (IceFin's tier found the same) | yes (the av guest runs the `hw` image) |
 
 To switch a guest: `sudo apt-get install linux-image-amd64 && sudo apt-get purge 'linux-image-*cloud*'`, then

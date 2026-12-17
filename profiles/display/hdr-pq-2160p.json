@@ -1,0 +1,39 @@
+{
+  "description": "A 4K HDR TV: 3840x2160 at 60 Hz over HDMI 2.0 (HDMI Forum block, SCDC, 600 MHz), PQ (SMPTE ST 2084) with BT.2020 RGB, 1080p, 720p and 480p besides; the same HDR luminance as hdr-pq-1080p (1000 / 400 / 0.05 nits, the HDR10 test film's MaxCLL and MaxFALL). The kit's own EDID (manufacturer LNX)",
+  "source": "The lab plan's scenario example (\"a 4K HDR TV behind an eARC receiver\") and IceFin Player's HDR display (hdr_protocol.py, gamescope_hdr.py, fe850dbb) at 2160p; CTA-861 VIC 97 timing; HDMI 2.0 Forum VSDB",
+  "spec": {
+    "vics": [
+      97,
+      16,
+      4,
+      1
+    ],
+    "size_mm": [
+      1210,
+      680
+    ],
+    "product": 4099,
+    "monitor_name": "IceSuite 4K HDR",
+    "hdr": {
+      "eotfs": [
+        "sdr",
+        "pq"
+      ],
+      "colorimetry": [
+        "bt2020rgb"
+      ],
+      "max_nits": 1000,
+      "max_fall_nits": 400,
+      "min_nits": 0.05
+    }
+  },
+  "edid": "00ffffffffffff0031d803100000000000240103807944780eee91a3544c99260f5054200000d1c081c001010101010101010101010108e80030f2705a80b0588a00baa84200001e000000fd003b3d1e883c000a202020202020000000fc00496365537569746520344b204800000010000000000000000000000000000001cd02032fc14461100401230907078301000067030c001000004467d85dc401778000e2004be3058000e60605018a60120000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000ee",
+  "expect": {
+    "display": "hdr",
+    "HDR10": "hdr10",
+    "HLG": "hdr10",
+    "DOVIWithHDR10": "hdr10",
+    "SDR": "sdr",
+    "hdr_output_off": "sdr-tonemapped"
+  }
+}

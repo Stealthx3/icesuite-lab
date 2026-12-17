@@ -16,5 +16,7 @@ the Phase 2b cleanup, through its session). Every source below is the same owner
 | `qemu/hda-hdmi-sink.c` | IceFin Player `tests/icefin/avsim/qemu/hda-hdmi-sink.c` (290355f9), GPL-2.0-or-later | None; its own copyright line kept |
 | `qemu/build-deb.sh` | IceFin Player `tests/icefin/avsim/qemu/build.sh` (290355f9): QEMU 10.0.6 and its checksum, the meson line, the configure options | A Debian package under `/opt/icesuite-qemu` instead of a home-folder prefix; spice and the tools on (libvirt can run a guest on it); corresponding-source note in the package |
 | `profiles/display/deck-panel-800p.json`, `scenarios/*.txt` | New, from the IceSuite master plan's virtual hardware kit table ("the Deck's 1280×800 panel"; Together: Deck mode, living room, desk) | Panel timing from VESA CVT reduced blanking |
+| `profiles/input/remote-mce.json` | The Linux kernel's keymap `drivers/media/rc/keymaps/rc-rc6-mce.c` (GPL-2.0), as v4l-utils 1.30.1 ships it (`rc6_mce.toml`) | 15 of its scancodes, as data |
+| `profiles/display/hdr-pq-2160p.json` | New: the lab plan's "4K HDR TV", IceFin's HDR display at 2160p | HDMI 2.0 Forum block in `kit/edid.py` |
 | `kit/eld.py`, `kit/edid_profiles.py` | IceFin Player `tests/icefin/avsim/` (51ae2c83) | Profile folders moved to `profiles/audio/hdmi/` (and `public/`); header notes |
 

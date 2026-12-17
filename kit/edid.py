@@ -103,8 +103,11 @@ def cta_block(s):
     blocks += bytes([0x23, 0x09, 0x07, 0x07])                    # audio: LPCM, 2 ch, 32/44.1/48 kHz, 16/20/24 bit
     blocks += bytes([0x83, 0x01, 0x00, 0x00])                    # speakers: FL/FR
     tmds = max(VICS[v][8] for v in s["vics"]) / 1000
-    hdmi = bytes([0x03, 0x0C, 0x00, 0x10, 0x00, 0x00, math.ceil(tmds / 5)])   # HDMI VSDB: OUI, 1.0.0.0, max TMDS
+    hdmi = bytes([0x03, 0x0C, 0x00, 0x10, 0x00, 0x00, min(68, math.ceil(tmds / 5))])   # HDMI VSDB: OUI, 1.0.0.0, max TMDS (340 MHz at most)
     blocks += bytes([0x60 | len(hdmi)]) + hdmi
+    if tmds > 340:   # HDMI 2.0: the HDMI Forum block, with SCDC (needed above 340 Mcsc) and the max TMDS character rate
+        hf = bytes([0xD8, 0x5D, 0xC4, 0x01, math.ceil(tmds / 5), 0x80, 0x00])
+        blocks += bytes([0x60 | len(hf)]) + hf
     blocks += bytes([0xE2, 0x00, 0x4B])                          # video capability: RGB range selectable; IT underscanned, CE both
     hdr = s.get("hdr")
     if hdr:

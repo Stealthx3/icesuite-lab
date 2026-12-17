@@ -429,6 +429,9 @@ function hwCmd(args) {
         g.put([kit('hw_guest.py'), bin]); fs.rmSync(bin);
         if (g.run('sudo python3 /var/tmp/icesuite-hw/hw_guest.py need drm').status !== 0) die(`${guest} can't take a display profile at layer 2`);
         if (g.run(`sudo python3 /var/tmp/icesuite-hw/hw_guest.py display-attach /var/tmp/icesuite-hw/${p.name}.bin Virtual-1 ${p.id}`).status !== 0) die('the guest does not report the profile\'s EDID');
+      } else if (p.data.transport === 'ir') {
+        g.put([kit('hw_guest.py'), p.path]);
+        if (g.run(`sudo python3 /var/tmp/icesuite-hw/hw_guest.py remote-setup /var/tmp/icesuite-hw/${p.name}.json`).status !== 0) die(`${guest} can't take an IR remote`);
       } else {
         g.put([kit('hw_guest.py'), kit('pad.py'), p.path]);
         const unit = `icesuite-hw-${p.name}`;
@@ -459,7 +462,8 @@ function hwCmd(args) {
     } else if (running(guest)) {
       ssh(guest).run(a.kind === 'display'
         ? 'sudo python3 /var/tmp/icesuite-hw/hw_guest.py display-detach'
-        : `sudo systemctl stop icesuite-hw-${name} 2>/dev/null; echo "ok   pad ${name} stopped"`);
+        : name.startsWith('remote-') ? 'sudo python3 /var/tmp/icesuite-hw/hw_guest.py remote-clear'
+          : `sudo systemctl stop icesuite-hw-${name} 2>/dev/null; echo "ok   pad ${name} stopped"`);
     }
     console.log(`hw: ${a.profile} detached from ${guest}${a.layer === 1 ? ' (from its next boot)' : ''}`);
   }
@@ -491,6 +495,11 @@ function hwPlay({ uri, guest, ref, speed, repeat, outOpt, V, want, running, ssh,
     const f = path.join(os.tmpdir(), `icesuite-stock-${process.pid}.xml`);
     fs.writeFileSync(f, scn.STOCK[name].xml);
     return f;
+  };
+  const press = (name, key) => {
+    const r = guestPy(`remote-press /var/tmp/icesuite-hw/${name}.json ${key}`);
+    const m = (r.stdout || '').match(/the kernel decoded \[(.*)\]/);
+    return m ? m[1].split(',').map((k) => k.trim().replace(/'/g, '')).filter(Boolean) : [];
   };
   const act = (kind, name, plug) => {
     let r;
@@ -534,12 +543,16 @@ function hwPlay({ uri, guest, ref, speed, repeat, outOpt, V, want, running, ssh,
     timeline.push({ t: 0, event: 'start', at: 0, state: snap() });
     for (const e of sc.events) {
       sleep(t0 + (e.t * 1000) / speed - Date.now());
-      const how = skipped.has(e.device) ? 'skipped: layer 3' : act(e.kind, e.device, e.action === 'plug');
+      let keys = null;
+      const how = skipped.has(e.device) ? 'skipped: layer 3'
+        : e.action === 'press' ? ((keys = press(e.device, e.key)), 'done') : act(e.kind, e.device, e.action === 'plug');
       if (e.kind === 'stock' && how === 'done') {
         if (e.action === 'plug') plugged.push(e.device); else plugged.splice(plugged.indexOf(e.device), 1);
       }
-      const ev = `${e.action} ${e.device}${how === 'done' ? '' : ` (${how})`}`;
-      timeline.push({ t: e.t, event: ev, at: Math.round((Date.now() - t0) / 100) / 10, state: snap() });
+      const ev = `${e.action} ${e.device}${e.key ? ` ${e.key}` : ''}${how === 'done' ? '' : ` (${how})`}`;
+      const state = snap();
+      if (keys) state.keys = keys;
+      timeline.push({ t: e.t, event: ev, at: Math.round((Date.now() - t0) / 100) / 10, state });
       console.log(`  ${scn.fmt(e.t)} ${ev}`);
     }
     const results = scn.check(sc, timeline, ids, skipped);

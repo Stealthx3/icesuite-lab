@@ -1,23 +1,30 @@
-# Living room (master plan, the kit's "Together" row): a TV, a receiver and a pad.
+# Living room (master plan, the kit's "Together" row): a TV, a receiver, a pad and an IR remote.
 # The TV is switched off at the wall and back on; the receiver goes to standby; the pad is unplugged and back.
 # The receiver is layer 3: on lab-icesuite-lab-av (hw av up) it runs; on any other guest it is skipped.
-# Not yet: the IR remote (rc-loopback).
+# The remote's keys go out as IR and come back through the guest's kernel (rc-loopback; the hw image's kernel).
 devices
-  display hdr-pq-1080p
+  display hdr-pq-2160p
   audio avr-earc
   pad dualsense
+  remote remote-mce
 events
+  0:05 press remote-mce KEY_RIGHT
   0:10 unplug display
   0:20 plug display
+  0:25 press remote-mce KEY_OK
   0:30 unplug avr-earc
   0:40 unplug dualsense
   0:50 plug dualsense
+  0:55 press remote-mce KEY_EXIT
 expect
-  0:00 display 1920x1080 hdr
+  0:00 display 3840x2160 hdr
   0:00 pad dualsense
   0:00 audio avr-earc
+  0:05 key KEY_RIGHT
   0:10 display none
-  0:20 display 1920x1080 hdr
+  0:20 display 3840x2160 hdr
+  0:25 key KEY_OK
   0:30 no audio avr-earc
   0:40 no pad dualsense
   0:50 pad dualsense
+  0:55 key KEY_EXIT
