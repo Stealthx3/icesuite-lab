@@ -93,6 +93,11 @@ function serverCmd(args) {
 }
 
 // ---- image ----------------------------------------------------------------------------------------------
+const KINDS = ['rust', 'qt', 'kotlin', 'dotnet', 'web'];   // images/<kind>.sh; anything else is refused before it reaches a path or a RegExp
+function imageKind(kind, usage) {
+  if (!kind || !KINDS.includes(kind)) die(`${kind ? `unknown image kind "${kind}"; ` : ''}usage: ${usage} (KIND: ${KINDS.join(', ')})`, 2);
+  return kind;
+}
 function imageCmd(args) {
   const sub = args[0] || 'list';
   if (sub === 'list') {
@@ -103,14 +108,15 @@ function imageCmd(args) {
     return;
   }
   if (sub === 'build') {
-    const kind = args[1] || die('usage: image build KIND');
+    const kind = imageKind(args[1], 'image build KIND');
     const r = spawnSync('bash', [path.join(PKG, 'images', 'build.sh'), kind], { cwd: ROOT, stdio: 'inherit', env: process.env });
     process.exit(r.status ?? 1);
   }
   if (sub === 'smoke') {
     // boot a fresh guest from a built image and run its smoke check (images/verify.sh); default: the newest volume of KIND
-    const kind = args[1] || die('usage: image smoke KIND [VOLUME]');
+    const kind = imageKind(args[1], 'image smoke KIND [VOLUME]');
     let vol = args[2];
+    if (vol && !/^[A-Za-z0-9._-]+\.qcow2$/.test(vol)) die(`VOLUME must be a volume name like icesuite-img-${kind}-<date>.qcow2`, 2);
     if (!vol) {
       const pool = process.env.LAB_POOL || 'VMDisks';
       const l = sh('virsh', ['-q', '-c', 'qemu:///system', 'vol-list', pool]);

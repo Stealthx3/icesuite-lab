@@ -5,6 +5,7 @@
 # Usage: images/build.sh KIND        (run from the repository root; icesuite labkit image build KIND)
 set -euo pipefail
 kind="${1:?usage: images/build.sh KIND}"
+case "$kind" in rust|qt|kotlin|dotnet|web) ;; *) echo "usage: images/build.sh KIND (KIND: rust, qt, kotlin, dotnet, web)" >&2; exit 2 ;; esac
 here="$(cd "$(dirname "$0")" && pwd)"
 [ -f "$here/$kind.sh" ] || { echo "build: no images/$kind.sh" >&2; exit 2; }
 export LAB_ENV=lab.image.env   # machine.json lab.maxGuestsIgnore leaves lab-ti-* out of the cap
