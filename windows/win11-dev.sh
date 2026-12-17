@@ -1,0 +1,135 @@
+#!/usr/bin/env bash
+# win11-dev.sh — the IceSuite Windows 11 development guest (WS1), driven from the Linux host.
+# Usage: windows/win11-dev.sh build      create the guest and install Windows unattended (about 30-60 min)
+#        windows/win11-dev.sh provision  install the toolchains over SSH (windows/provision.ps1)
+#        windows/win11-dev.sh check      WS1 gate: each toolchain builds a hello-world (windows/check.ps1)
+#        windows/win11-dev.sh up|down|status|ip|ssh [CMD]|view
+#        windows/win11-dev.sh destroy    remove the guest, its disk, NVRAM and TPM state (revert by rebuild)
+# Host exception to VM Lab Standard v1.4 (docs/LAB.md): UEFI + Secure Boot + TPM 2.0, no cloud-init, no
+# internal snapshots. It counts as one of the 3 IceSuite guests; shut it down after each work unit.
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# shellcheck disable=SC1091
+. "$ROOT/windows/win11-dev.env"
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}/icesuite-lab/win11-dev"
+KEY="${LAB_SSH_KEY:-$HOME/.ssh/id_ed25519.pub}"
+V() { virsh -q -c "$WIN_URI" "$@"; }
+die() { echo "win11-dev: $*" >&2; exit 1; }
+say() { echo "win11-dev: $*"; }
+exists() { V dominfo "$WIN_GUEST" >/dev/null 2>&1; }
+state() { V domstate "$WIN_GUEST" 2>/dev/null | head -1; }
+ip_of() { V domifaddr "$WIN_GUEST" --source lease 2>/dev/null | awk '/ipv4/ {sub(/\/.*/, "", $4); print $4; exit}'; }
+SSH_OPTS=(-o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$STATE/known_hosts" -o ConnectTimeout=5 -o BatchMode=yes -o LogLevel=ERROR)
+gssh() { local ip; ip="$(ip_of)"; [ -n "$ip" ] || die "no address yet (is it running? $(state))"; ssh "${SSH_OPTS[@]}" "$WIN_USER@$ip" "$@"; }
+gscp() { local ip; ip="$(ip_of)"; scp -q "${SSH_OPTS[@]}" "$1" "$WIN_USER@$ip:$2"; }
+
+suite_active() { # IceSuite guests holding memory on either URI (lab-*, argosy-lab-*), never lab-ti-*
+  for u in qemu:///system qemu:///session; do virsh -c "$u" list --name 2>/dev/null; done \
+    | grep -E '^(lab-|argosy-lab-)' | grep -v '^lab-ti-' | grep -vx "$WIN_GUEST" | grep -c . || true
+}
+check_cap() {
+  local n; n="$(suite_active)"
+  (( n < 3 )) || die "guest limit: $n IceSuite guests already active (cap 3, lab-ti-* not counted); shut one down first"
+}
+check_space() {
+  local path free; path="$(V pool-dumpxml "$WIN_POOL" | sed -n 's:.*<path>\(.*\)</path>.*:\1:p')"
+  free="$(df -B1G --output=avail "$path" | tail -1 | tr -d ' ')"
+  (( free >= 40 )) || die "pool $WIN_POOL has ${free} GiB free for its writers; the guest needs about 40 GiB to install and provision (park: owner frees space)"
+}
+wait_for() { # wait_for SECONDS DESCRIPTION COMMAND...
+  local secs="$1" what="$2"; shift 2; local end=$((SECONDS + secs))
+  until "$@" >/dev/null 2>&1; do (( SECONDS < end )) || die "timed out waiting for $what"; sleep 15; done
+}
+
+cmd_build() {
+  exists && die "$WIN_GUEST exists; 'destroy' it first to rebuild"
+  command -v xorriso >/dev/null || die "xorriso not installed"
+  [ -f "$KEY" ] || die "no SSH public key at $KEY"
+  V vol-info --pool "$WIN_ISO_POOL" "$WIN_ISO" >/dev/null || die "install ISO $WIN_ISO not in pool $WIN_ISO_POOL"
+  V vol-info --pool "$WIN_ISO_POOL" "$WIN_VIRTIO_ISO" >/dev/null || die "virtio ISO $WIN_VIRTIO_ISO not in pool $WIN_ISO_POOL"
+  check_cap; check_space
+  mkdir -p "$STATE"; chmod 700 "$STATE"
+  # The lab account's password: random, alphanumeric (safe in XML), kept only in the host's state folder.
+  [ -s "$STATE/password" ] || (umask 077; tr -dc 'A-Za-z0-9' </dev/urandom | head -c 24 > "$STATE/password")
+  local tmp; tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' RETURN
+  sed -e "s|@@EDITION@@|$WIN_EDITION|; s|@@HOSTNAME@@|$WIN_HOSTNAME|; s|@@USER@@|$WIN_USER|g; s|@@PASSWORD@@|$(cat "$STATE/password")|g" \
+    "$ROOT/windows/autounattend.xml.in" > "$tmp/autounattend.xml"
+  cp "$ROOT/windows/firstlogon.ps1" "$tmp/firstlogon.ps1"; cp "$KEY" "$tmp/host_key.pub"
+  xorriso -as mkisofs -quiet -J -r -V UNATTEND -o "$tmp/unattend.iso" "$tmp/autounattend.xml" "$tmp/firstlogon.ps1" "$tmp/host_key.pub"
+  local uvol="$WIN_GUEST-unattend.iso"
+  V vol-delete --pool "$WIN_POOL" "$uvol" >/dev/null 2>&1 || true
+  V vol-create-as "$WIN_POOL" "$uvol" "$(stat -c %s "$tmp/unattend.iso")" --format raw >/dev/null
+  V vol-upload --pool "$WIN_POOL" "$uvol" "$tmp/unattend.iso"
+  V vol-create-as "$WIN_POOL" "$WIN_GUEST.qcow2" "${WIN_DISK_GB}G" --format qcow2 >/dev/null
+  say "installing $WIN_EDITION unattended into $WIN_GUEST (watch it in Virtual Machine Manager)"
+  virt-install --connect "$WIN_URI" --name "$WIN_GUEST" --osinfo win11 \
+    --vcpus "$WIN_VCPUS" --memory "$WIN_RAM_MB" --cpu host-passthrough \
+    --boot uefi,firmware.feature0.name=secure-boot,firmware.feature0.enabled=yes,firmware.feature1.name=enrolled-keys,firmware.feature1.enabled=yes \
+    --tpm emulator,model=tpm-crb,version=2.0 \
+    --disk "vol=$WIN_POOL/$WIN_GUEST.qcow2,bus=virtio,discard=unmap" \
+    --disk "vol=$WIN_ISO_POOL/$WIN_ISO,device=cdrom,bus=sata,readonly=on" \
+    --disk "vol=$WIN_ISO_POOL/$WIN_VIRTIO_ISO,device=cdrom,bus=sata,readonly=on" \
+    --disk "vol=$WIN_POOL/$uvol,device=cdrom,bus=sata,readonly=on" \
+    --network "network=$WIN_NET,model=virtio" --graphics spice,listen=none --video qxl \
+    --channel spicevmc --metadata "description=IceSuite Windows 11 development guest (icesuite-lab WS1)" \
+    --noautoconsole --wait 0 >/dev/null
+  # Windows Setup boots from the DVD only after a key press at "Press any key to boot from CD": send a few.
+  for _ in 1 2 3 4 5; do sleep 3; V send-key "$WIN_GUEST" KEY_ENTER >/dev/null 2>&1 || true; done
+  say "waiting for setup, first logon and OpenSSH (up to 90 min)"
+  wait_for 5400 "SSH on the guest" gssh 'Test-Path C:\icesuite-lab\firstlogon.done | Where-Object { $_ }'
+  # The answer-file disc holds the password: detach and delete it now.
+  V change-media "$WIN_GUEST" "$(V domblklist "$WIN_GUEST" | awk -v v="$uvol" '$2 ~ v {print $1}')" --eject --config --live >/dev/null 2>&1 || true
+  V vol-delete --pool "$WIN_POOL" "$uvol" >/dev/null 2>&1 || true
+  say "built: $(gssh '(Get-CimInstance Win32_OperatingSystem).Caption')"
+}
+
+cmd_provision() {
+  local args=(-QtVersion "$WIN_QT_VERSION" -Jdk "$WIN_JDK" -GradleVersion "$WIN_GRADLE_VERSION" -DotnetChannels "$(echo "$WIN_DOTNET_CHANNELS" | tr ' ' ',')")
+  gssh 'New-Item -ItemType Directory -Force C:\icesuite-lab | Out-Null'
+  gscp "$ROOT/windows/provision.ps1" 'C:/icesuite-lab/provision.ps1'
+  gssh "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\icesuite-lab\\provision.ps1 ${args[*]}"
+}
+
+cmd_check() {
+  gscp "$ROOT/windows/check.ps1" 'C:/icesuite-lab/check.ps1'
+  gssh "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\icesuite-lab\\check.ps1 -QtVersion $WIN_QT_VERSION"
+}
+
+cmd_up() {
+  exists || die "$WIN_GUEST does not exist: run build"
+  [ "$(state)" = running ] && { say "running at $(ip_of)"; return; }
+  check_cap; V start "$WIN_GUEST" >/dev/null
+  wait_for 600 "SSH on the guest" gssh 'exit 0'; say "running at $(ip_of)"
+}
+
+cmd_down() {
+  exists || return 0
+  [ "$(state)" = "shut off" ] && { say "already shut off"; return; }
+  V shutdown "$WIN_GUEST" >/dev/null
+  for _ in $(seq 60); do [ "$(state)" = "shut off" ] && { say "shut off"; return; }; sleep 5; done
+  die "still $(state) after 5 min; check it in Virtual Machine Manager"
+}
+
+cmd_destroy() {
+  exists || { say "nothing to destroy"; return; }
+  [ "$(state)" = "shut off" ] || V destroy "$WIN_GUEST" >/dev/null
+  V undefine "$WIN_GUEST" --nvram --tpm >/dev/null
+  V vol-delete --pool "$WIN_POOL" "$WIN_GUEST.qcow2" >/dev/null 2>&1 || true
+  V vol-delete --pool "$WIN_POOL" "$WIN_GUEST-unattend.iso" >/dev/null 2>&1 || true
+  rm -f "$STATE/known_hosts"; say "destroyed (the password in $STATE is reused by the next build)"
+}
+
+c="${1:-status}"; shift || true
+case "$c" in
+  build) cmd_build ;;
+  provision) cmd_provision ;;
+  check) cmd_check ;;
+  up) cmd_up ;;
+  down) cmd_down ;;
+  destroy) cmd_destroy ;;
+  status) exists && echo "$WIN_GUEST: $(state) $(ip_of)" || echo "$WIN_GUEST: not built" ;;
+  ip) ip_of ;;
+  ssh) gssh "$@" ;;
+  view) exists && virt-manager --connect "$WIN_URI" --show-domain-console "$WIN_GUEST" >/dev/null 2>&1 & ;;
+  *) sed -n '2,8p' "$0"; exit 2 ;;
+esac
