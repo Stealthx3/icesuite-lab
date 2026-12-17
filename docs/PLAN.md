@@ -19,7 +19,7 @@ build now checks a 40 GB free-space floor first (`lib/space.sh`).
 - [x] **0.5** The other four images built from their scripts; every image boots a fresh guest and passes its smoke check (`images/verify.sh`)
 - [x] **0.6** devkit forwards `icesuite lab image|hw|server|…` to this plug-in, so `labkit` becomes `lab` (devkit 1.2.0, devkit#26; this plug-in declares them since #3)
 - [ ] **0.7** Gate: each image builds from its script on the workstation, and AudioCaps' guest rebuilt from the Rust image passes its own gates. Passed 17 Dec (`docs/gates/P0.md`), waiting for the owner's acceptance
-- [ ] **0.8** Later (not built yet): an `hw` variant of the base images that boots Debian's generic kernel (`linux-image-amd64` as the default), so the kit's layer 2 works out of the box (DRM for display profiles, uinput for the Xbox, 8BitDo and Steam pads), plus what InputCaps asked for: rc-loopback, vivid, evtest, libinput-tools, v4l-utils, ir-keytable. Today's bases boot Debian's cloud kernel, which has none of these (found 17 Dec, PLAN 1.2)
+- [x] **0.8** The `hw` base image (`icesuite-img-hw-20261217`, base `hw`): Debian's generic kernel as the boot default, `uinput` and `uhid` loaded at boot, DRM (virtio-gpu), vivid and rc-loopback, and evtest, libinput-tools, v4l-utils, ir-keytable, lirc, strace, edid-decode; passes `image smoke hw` in a fresh guest. Today's other bases boot Debian's cloud kernel, which has none of these (found 17 Dec, PLAN 1.2)
 
 ## Phase W — The Windows 11 development guest, WS1 (17–22 Dec)
 - [x] **W.1** Build script: UEFI with Secure Boot, a TPM 2.0, unattended install from Microsoft's official ISO, OpenSSH, driven from the host

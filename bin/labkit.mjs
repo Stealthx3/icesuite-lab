@@ -96,7 +96,7 @@ function serverCmd(args) {
 }
 
 // ---- image ----------------------------------------------------------------------------------------------
-const KINDS = ['rust', 'qt', 'kotlin', 'dotnet', 'web'];   // images/<kind>.sh; anything else is refused before it reaches a path or a RegExp
+const KINDS = ['rust', 'qt', 'kotlin', 'dotnet', 'web', 'hw'];   // images/<kind>.sh; anything else is refused before it reaches a path or a RegExp
 function imageKind(kind, usage) {
   if (!kind || !KINDS.includes(kind)) die(`${kind ? `unknown image kind "${kind}"; ` : ''}usage: ${usage} (KIND: ${KINDS.join(', ')})`, 2);
   return kind;
