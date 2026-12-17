@@ -3,27 +3,46 @@ _Standard: TOKEN-USAGE-OPTIMIZATION-STANDARD v1.3 · Created 2026-12-17_
 _Plan: Claude Max · weekly reset Wednesday ~21:00 Pacific · project share per IceSuite/SUITE-USAGE-PLAN.md_
 
 ## Routing (A)
-Project default effort: medium
+Project default effort (`.claude/settings.json` → `effortLevel`): medium
 | Task type | Tier | Effort | Why |
 |---|---|---|---|
-| Planning, reviews, gates, standard drafts | opus | high | hard to reverse; other sessions build on them |
-| Scripts and features to the plan | opus | medium | executing planned work |
-| Image builds, test runs, PII scans | haiku | low | mechanical, conclusion only |
+| Planning, phase gates, standard drafts, reviews | opus | high | hard to reverse; other sessions build on them |
+| Scripts and features to the plan (images, servers, kit, Windows) | opus | medium | executing planned work |
+| Image builds, `win check`, tests, PII scans | haiku | low | mechanical, conclusion only |
+| Lookups in harvested sources (IceFin Player, AudioCaps) | haiku | low | read-only, conclusion only |
 
 ## Agents (B)
 | Agent | Model | Effort | Tools | Used for |
 |---|---|---|---|---|
-| runner | haiku | low | Bash | image builds and `win check` in the lab; failures only |
+| scout | haiku | low | Read, Grep, Glob | find code in this repo and the harvested sources |
+| runner | haiku | low | Bash | image builds, `win check`, tests, PII scans in the lab; failures only |
 
 ## Tools (C)
 | Tool | Path | Scope | Replaces |
 |---|---|---|---|
 | labkit | bin/labkit.mjs | shared | each project's own server, image and guest-count scripts |
-Candidates to watch: none
+| space floor | lib/space.sh | project | checking the lab drive by hand before a build |
+| win11-dev | windows/win11-dev.sh | shared | building and driving a Windows guest by hand |
+Candidates to watch: guest boot-and-smoke check for a new image (done by hand once, 17 Dec)
 
 ## Pacing (D)
-§6.1: one L or two S/M sessions per 5-hour window; checkpoint (handoff note in `docs/handoff/`, then stop) at 80% of a window or 75% of the week.
+One session per 5-hour window (§6.1); no back-to-back L sessions; long builds run in the background.
+| Session | Covers | Size | Checkpoint |
+|---|---|---|---|
+| 1 (17 Dec) | Scaffold, server guest, Rust image, Windows guest | L | PRs #1, #2 |
+| 2 | Qt, Kotlin, .NET and web images; AudioCaps rebuild gate | M | P0 gate evidence |
+| 3 | RomM and Grimmory; scenarios | M | P2 gate evidence |
+| 4 | Kit profiles and the QEMU package | L (opus) | P1 gate evidence |
 
-## Slides
-| Date | From → to | Why |
-|---|---|---|
+## Context (E)
+- Never read by default: `docs/standards/*` (read the section needed), `qemu/COPYING`, build and install logs, ISO and disk images.
+- On-demand docs: `docs/LAB.md`, `docs/ORIGINS.md`, the binding plan `plan/components/lab.md` in the planning folder.
+- CLAUDE.md line budget: 60
+
+## Log
+- 2026-12-17 — created; default effort medium; no slides this session.
+
+## Handoff
+17 Dec: server guest (Jellyfin 12.4 :8096, 10.11 :18096), Rust image (base `rust`) and the Windows 11 guest built;
+WS1 gate passed, waiting for the owner. All guests off. Next: the other four images, then the AudioCaps rebuild
+gate on the Rust image, then RomM and Grimmory. Lab commands need `SSH_AUTH_SOCK=` while the host's agent refuses to sign.

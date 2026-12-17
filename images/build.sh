@@ -7,7 +7,7 @@ set -euo pipefail
 kind="${1:?usage: images/build.sh KIND}"
 here="$(cd "$(dirname "$0")" && pwd)"
 [ -f "$here/$kind.sh" ] || { echo "build: no images/$kind.sh" >&2; exit 2; }
-export LAB_ENV=lab.image.env LAB_MAX_GUESTS_IGNORE="${LAB_MAX_GUESTS_IGNORE:-lab-ti-*}"
+export LAB_ENV=lab.image.env   # machine.json lab.maxGuestsIgnore leaves lab-ti-* out of the cap
 if [ -n "${ICESUITE_DEVKIT:-}" ]; then lab() { node "$ICESUITE_DEVKIT/bin/icesuite.mjs" lab "$@"; }; else lab() { icesuite lab "$@"; }; fi
 set -a; . ./lab.image.env; set +a
 uri="${LAB_URI:-qemu:///system}"; pool="${LAB_POOL:-VMDisks}"

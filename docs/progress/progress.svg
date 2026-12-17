@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="84" viewBox="0 0 720 84" role="img" aria-label="Progress: 40% (12 of 30 tasks), Phase 0 — Scaffold, plug-in and the Rust image (17–23 Dec)">
+<style>
+.pct{font:700 26px Georgia,serif;fill:#0A6F99}.sub{font:13px -apple-system,Segoe UI,Helvetica,Arial,sans-serif;fill:#6d655e}
+.track{fill:#d6e7ef}.fill{fill:#0A6F99}.tick{stroke:#6d655e;stroke-width:1}.ph{font:10px ui-monospace,Menlo,Consolas,monospace;fill:#6d655e}
+@media (prefers-color-scheme:dark){.pct{fill:#2DD7FF}.sub,.ph{fill:#a99f94}.track{fill:#0b3e50}.fill{fill:#2DD7FF}.tick{stroke:#a99f94}}
+</style>
+<text class="pct" x="0" y="28">40%</text><text class="sub" x="62" y="27">12 of 30 tasks · Phase 0 — Scaffold, plug-in and the Rust image (17–23 Dec)</text>
+<rect class="track" x="0" y="46" width="720" height="12" rx="6"/><rect class="fill" x="0" y="46" width="288" height="12" rx="6"/><line class="tick" x1="0" y1="42" x2="0" y2="62"/><text class="ph" x="0" y="76" text-anchor="start">P0</text><line class="tick" x1="168" y1="42" x2="168" y2="62"/><text class="ph" x="167" y="76" text-anchor="middle">PW</text><line class="tick" x1="288" y1="42" x2="288" y2="62"/><text class="ph" x="287" y="76" text-anchor="middle">P2</text><line class="tick" x1="432" y1="42" x2="432" y2="62"/><text class="ph" x="431" y="76" text-anchor="middle">PA</text><line class="tick" x1="480" y1="42" x2="480" y2="62"/><text class="ph" x="479" y="76" text-anchor="middle">P1</text><line class="tick" x1="576" y1="42" x2="576" y2="62"/><text class="ph" x="575" y="76" text-anchor="middle">P3</text><line class="tick" x1="648" y1="42" x2="648" y2="62"/><text class="ph" x="647" y="76" text-anchor="middle">P4</text>
+</svg>

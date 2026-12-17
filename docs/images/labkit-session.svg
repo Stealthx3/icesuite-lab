@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="380" viewBox="0 0 760 380" role="img" aria-label="A terminal: icesuite lab server up starts two Jellyfin servers and remaps the second one's port; icesuite lab win check builds a hello-world with each Windows toolchain">
+<rect width="760" height="380" rx="10" fill="#03202B"/>
+<circle cx="22" cy="20" r="6" fill="#ff5f57"/><circle cx="42" cy="20" r="6" fill="#febc2e"/><circle cx="62" cy="20" r="6" fill="#28c840"/>
+<g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" fill="#d6e7ef">
+<text x="20" y="56" fill="#2DD7FF">$ icesuite lab server up</text>
+<text x="20" y="76" fill="#e8c46a">labkit: jellyfin@10.11 wants :8096, which is taken; remapped to :18096</text>
+<text x="20" y="96">server: jellyfin@12 (docker.io/jellyfin/jellyfin:12.4) on :8096</text>
+<text x="20" y="116">server: jellyfin@10.11 (docker.io/jellyfin/jellyfin:10.11.11) on :18096</text>
+<text x="20" y="136">setup: jf12 Jellyfin 12.4.0: 8/9 plugins active</text>
+<text x="20" y="156">setup: jf1011 Jellyfin 10.11.11: 9/9 plugins active</text>
+<text x="20" y="176">jellyfin@12      http://&lt;server-guest&gt;:8096</text>
+<text x="20" y="196">jellyfin@10.11   http://&lt;server-guest&gt;:18096</text>
+<text x="20" y="216"></text>
+<text x="20" y="236" fill="#2DD7FF">$ icesuite lab win check</text>
+<text x="20" y="256" fill="#7ee08a">msvc         ok</text>
+<text x="20" y="276" fill="#7ee08a">qt6          ok</text>
+<text x="20" y="296" fill="#7ee08a">jdk+gradle   ok</text>
+<text x="20" y="316" fill="#7ee08a">rust-msvc    ok</text>
+<text x="20" y="336" fill="#7ee08a">dotnet       ok</text>
+<text x="20" y="356">windows Microsoft Windows 11 Pro, build 26200</text>
+</g></svg>

@@ -23,8 +23,8 @@ rootless podman; the Windows guest is a full VM by nature.
 | `lab-icesuite-lab-win11dev` | `windows/win11-dev.env` | — | The Windows 11 development guest (WS1), `windows/win11-dev.sh` |
 
 At most 3 IceSuite guests run at once on the host, across every session, counting both
-`qemu:///system` and `qemu:///session`, lab-ti-* excluded, argosy-lab-* included. Run devkit's lab with
-`LAB_MAX_GUESTS_IGNORE='lab-ti-*'`. Shut every guest down at the end of each work unit; the Windows guest
+`qemu:///system` and `qemu:///session`, lab-ti-* excluded (machine.json `lab.maxGuestsIgnore`), argosy-lab-*
+included: devkit doesn't see that one (another URI, no lab- prefix), so count it by hand before `up`. Shut every guest down at the end of each work unit; the Windows guest
 is large (12 GB of memory), so never leave it running.
 
 ## Provisioning
@@ -39,7 +39,8 @@ is large (12 GB of memory), so never leave it running.
 - Image: `icesuite labkit image build rust`
 - Servers: `icesuite labkit server up jellyfin@12`, then `icesuite labkit server url jellyfin@12`
 - Windows: `icesuite labkit win build`, `win provision`, `win check`, `win up`, `win down`
-- Audit: `icesuite labkit guests` (or `--json`)
+- Audit: `icesuite labkit guests` (or `--json`); with devkit 1.2.0+ also `icesuite lab guests`, and `icesuite audit` runs it
+- With devkit 1.2.0+ every `icesuite labkit X` is also `icesuite lab X`
 
 ## Host exceptions
 
