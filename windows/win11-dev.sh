@@ -31,10 +31,9 @@ check_cap() {
   local n; n="$(suite_active)"
   (( n < 3 )) || die "guest limit: $n IceSuite guests already active (cap 3, lab-ti-* not counted); shut one down first"
 }
-check_space() {
-  local path free; path="$(V pool-dumpxml "$WIN_POOL" | sed -n 's:.*<path>\(.*\)</path>.*:\1:p')"
-  free="$(df -B1G --output=avail "$path" | tail -1 | tr -d ' ')"
-  (( free >= 40 )) || die "pool $WIN_POOL has ${free} GiB free for its writers; the guest needs about 40 GiB to install and provision (park: owner frees space)"
+check_space() { # installed and provisioned, the thin disk holds about 45 GB
+  # shellcheck disable=SC1091
+  . "$ROOT/lib/space.sh"; space_check "$WIN_POOL" "$WIN_URI" "${WIN_EXPECT_GB:-45}" "building $WIN_GUEST" || exit 1
 }
 wait_for() { # wait_for SECONDS DESCRIPTION COMMAND...
   local secs="$1" what="$2"; shift 2; local end=$((SECONDS + secs))

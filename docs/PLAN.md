@@ -8,15 +8,14 @@ image (InputCaps), and the audit pieces the Phase 2 workspace audit needs in wee
 20 December milestone for P4 cannot hold; the new dates are proposals for the coordinating session. Each
 phase ends at a gate the owner reviews. The progress page is generated from the checkboxes below.
 
-**Blocked on 17 December:** the lab pool's drive is full (no space for any new guest disk), so no guest
-below can be built until space is freed (SITTING-QUEUE). Every date after 17 December assumes space by
-18 December; each slips day for day until then.
+**17 December:** the lab pool's drive was full and was cleared the same day (SITTING-QUEUE row 47). Every
+build now checks a 40 GB free-space floor first (`lib/space.sh`).
 
 ## Phase 0 — Scaffold, plug-in and the Rust image (17–23 Dec)
 - [x] **0.1** Repository with MIT (tooling) and GPL-2.0-or-later (`qemu/`), README, decision log, changelog, VM Lab Standard v1.4 vendored
 - [x] **0.2** `.icesuite.json` pinning devkit 1.1.0; the `labkit` section and its schema; a devkit plug-in adding `icesuite labkit`
 - [x] **0.3** Build scripts for the five Linux base images (Rust library, Qt app, Kotlin app, .NET plug-in, web stack), each with a smoke check
-- [ ] **0.4** The Rust image built from its script and handed to InputCaps (18 Dec)
+- [x] **0.4** The Rust image built from its script and handed to InputCaps (`icesuite-img-rust-20261217`, base `rust`)
 - [ ] **0.5** The other four images built from their scripts (22 Dec)
 - [ ] **0.6** devkit forwards `icesuite lab image|hw|server|…` to this plug-in, so `labkit` becomes `lab` (devkit request, sent 17 Dec)
 - [ ] **0.7** Gate: each image builds from its script on the workstation, and AudioCaps' guest rebuilt from the Rust image passes its own gates (23 Dec)
@@ -31,7 +30,7 @@ below can be built until space is freed (SITTING-QUEUE). Every date after 17 Dec
 ## Phase 2 — Servers first, then scenarios (17 Dec – 3 Jan)
 - [x] **2.1** The shared server guest's scripts: Jellyfin 12.4 and 10.11 in rootless podman, seeded test media, plug-ins (copied from IceFin Player)
 - [x] **2.2** Port check and remapping with one address map: `server up`, `server ports`, `server url jellyfin@12`, `--port`
-- [ ] **2.3** The server guest up with Jellyfin 12.x for IceTube and the release session's plug-in channel (19 Dec)
+- [x] **2.3** The server guest up with Jellyfin 12.x for IceTube and the release session's plug-in channel (12.4 on :8096, 10.11 remapped to :18096)
 - [ ] **2.4** RomM and Grimmory with seeded homebrew ROMs and public-domain books (28 Dec)
 - [ ] **2.5** `hw play` and the living-room, Deck and desk scenarios (3 Jan)
 - [ ] **2.6** Gate: IceFin Player's lab matrix passes against the shared server guest; each standard scenario's timeline matches (3 Jan)
