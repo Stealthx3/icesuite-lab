@@ -43,6 +43,7 @@
     "bin/",
     "docs/CHANGELOG.md",
     "images/",
+    "kit/",
     "lib/",
     "profiles/",
     "scenarios/",
@@ -53,6 +54,7 @@
   "scripts": {
     "test": "node --test test/*.test.mjs",
     "lint:sh": "shellcheck --severity=warning images/*.sh servers/*.sh servers/jellyfin/*.sh windows/*.sh",
-    "pii": "icesuite pii scan"
+    "pii": "icesuite pii scan",
+    "check:profiles": "python3 kit/check.py"
   }
 }

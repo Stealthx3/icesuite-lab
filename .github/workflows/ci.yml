@@ -44,6 +44,8 @@ jobs:
       - uses: Stealthx3/icesuite-devkit@v1.1.0
         with:
           doctor: 'false'
+      - name: Kit profiles (conformity check)
+        run: python3 kit/check.py
       - name: shellcheck
         run: shellcheck --severity=warning images/*.sh servers/*.sh servers/jellyfin/*.sh windows/*.sh
       - name: PII scan (working tree)
