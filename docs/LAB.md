@@ -21,7 +21,7 @@ rootless podman; the Windows guest is a full VM by nature.
 | `lab-icesuite-lab-server` | `lab.server.env` | server | The shared test servers for every project on this host (`icesuite labkit server`) |
 | `lab-icesuite-lab-img-<kind>` | `lab.image.env` | img-<kind> | Short-lived: builds one base image, then is destroyed (`images/build.sh`) |
 | `lab-icesuite-lab-verify-<kind>` | `.lab/verify-<kind>.env` | verify-<kind> | Short-lived: boots a built image and runs its smoke check (`images/verify.sh`) |
-| `lab-icesuite-lab-av` | — (`hw av`) | — | The layer-3 guest: a plain QEMU process on the IceSuite QEMU with the HDMI sink, from the `hw` image; ssh on 127.0.0.1:22222; state in `~/.local/state/icesuite-lab/av/`. Counts toward the cap |
+| `lab-icesuite-lab-av` | — (`hw av`) | — | The layer-3 guest: a plain QEMU process on the IceSuite QEMU with the HDMI sink, from the `hw` image; ssh on 127.0.0.1:22222; state in `~/.local/state/icesuite-lab/av/` (QEMU's stderr in `qemu.log`, earlier captures in `capture/before-<time>/`). Counts toward the cap |
 | `lab-icesuite-lab-win11dev` | `windows/win11-dev.env` | — | The Windows 11 development guest (WS1), `windows/win11-dev.sh` |
 
 At most 3 IceSuite guests run at once on the host, across every session, counting both

@@ -53,6 +53,7 @@ One session per 5-hour window (§6.1); no back-to-back L sessions; long builds r
 - 2026-12-17 — 1.4 sink half and 2.5 layer 3: opus/medium; no slides; tool candidates none.
 - 2026-12-17 — IR remote and 4K TV: opus/medium; no slides; tool candidates none.
 - 2026-12-17 — checkpoint at about 47% context, 32% weekly: handoff below; no slides this session.
+- 2026-12-17 — P1 gate write-up after IceFin's run (198/198), in session 3 (under 50% context).
 
 ## Handoff
 17 Dec, checkpoint (session 3, at about 47% context): merged in main, #8–#15: display and controller profiles
@@ -62,9 +63,8 @@ image (0.8), `hw play` with the living-room, Deck and desk scenarios, the layer-
 remote (rc-loopback) and a 4K HDR TV. The living room passes in full on the av guest.
 
 Next, in a fresh session, each on a new branch from main:
-1. **1.4 gate**: when IceFin Player's session reports its run of Icefin's Virtual AV rows on `lab-icesuite-lab-av`
-   (QMP socket and captures in `~/.local/state/icesuite-lab/av/`), finish `docs/gates/P1.md` with its results
-   against IceFin's current ones, and put the gate to the coordinating session (the verdict is the owner's).
+1. **1.4 gate**: done 17 Dec (198/198 with IceFin, `docs/gates/P1.md`), put to the coordinating session; the
+   verdict is the owner's.
 2. **2.5's last two devices**: the Deck's speakers and the desk's headphones. Both are analog or USB audio, which
    libvirt can't hot-plug: a new profile kind (say `audio/analog/`, a stock HDA output codec, and a USB headset on
    QEMU's usb-audio, UAC1) attached by changing the guest's definition (from the next boot) or on the av guest's
