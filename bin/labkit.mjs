@@ -4,7 +4,7 @@
 // `icesuite audit` runs `guests --json`. `icesuite labkit …` keeps working for devkit 1.1.0 and earlier.
 //
 //   icesuite labkit server provision|up [id…]|down [id…]|status|ports|url ID|reset [id…] [--port ID=PORT]
-//   icesuite labkit image list | build KIND
+//   icesuite labkit image list | build KIND | smoke KIND [VOLUME]
 //   icesuite labkit win build|up|down|check|status
 //   icesuite labkit guests [--json] [--max 3]
 import fs from 'node:fs';
@@ -105,6 +105,20 @@ function imageCmd(args) {
   if (sub === 'build') {
     const kind = args[1] || die('usage: image build KIND');
     const r = spawnSync('bash', [path.join(PKG, 'images', 'build.sh'), kind], { cwd: ROOT, stdio: 'inherit', env: process.env });
+    process.exit(r.status ?? 1);
+  }
+  if (sub === 'smoke') {
+    // boot a fresh guest from a built image and run its smoke check (images/verify.sh); default: the newest volume of KIND
+    const kind = args[1] || die('usage: image smoke KIND [VOLUME]');
+    let vol = args[2];
+    if (!vol) {
+      const pool = process.env.LAB_POOL || 'VMDisks';
+      const l = sh('virsh', ['-q', '-c', 'qemu:///system', 'vol-list', pool]);
+      const re = new RegExp(`^icesuite-img-${kind}-(\\d{8})\\.qcow2$`);
+      vol = l.stdout.split('\n').map((x) => x.trim().split(/\s+/)[0]).filter((v) => re.test(v)).sort().pop();
+      if (!vol) die(`no icesuite-img-${kind}-<date>.qcow2 in pool ${pool}: run image build ${kind} first`);
+    }
+    const r = spawnSync('bash', [path.join(PKG, 'images', 'verify.sh'), kind, vol], { cwd: ROOT, stdio: 'inherit', env: process.env });
     process.exit(r.status ?? 1);
   }
   die(`unknown image command "${sub}"`, 2);
