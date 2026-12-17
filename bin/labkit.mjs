@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 // icesuite labkit — icesuite-lab's commands, as an icesuite-devkit plug-in.
-// devkit 1.2.0+ forwards `icesuite lab server|image|win|guests|hw …` here (package.json → icesuite.lab), and
+// devkit 1.2.0+ forwards `icesuite lab server|image|win|guests|hw|qemu …` here (package.json → icesuite.lab), and
 // `icesuite audit` runs `guests --json`. `icesuite labkit …` keeps working for devkit 1.1.0 and earlier.
 //
 //   icesuite labkit server provision|up [id…]|down [id…]|status|ports|url ID|reset [id…] [--port ID=PORT]
 //   icesuite labkit image list | build KIND | smoke KIND [VOLUME]
 //   icesuite labkit win build|up|down|check|status
 //   icesuite labkit guests [--json] [--max 3]
+//   icesuite labkit qemu build | install [DEB] | remove | check | status
 //   icesuite labkit hw list [GUEST] | attach GUEST PROFILE [--layer 1|2] | detach GUEST [PROFILE]   (--uri URI)
 import fs from 'node:fs';
 import os from 'node:os';
@@ -290,6 +291,44 @@ function hwCmd(args) {
   save(st);
 }
 
+// ---- qemu (the IceSuite QEMU package, layer 3) -----------------------------------------------------------
+function qemuCmd(args) {
+  const sub = args[0] || 'status';
+  const dir = path.join(STATE, 'qemu');
+  const debs = () => (fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => /^icesuite-qemu_.*_amd64\.deb$/.test(f)).sort() : []);
+  const run = (cmd, a) => spawnSync(cmd, a, { stdio: 'inherit' }).status;
+  switch (sub) {
+    case 'build': {   // in a clean, short-lived guest: lab-icesuite-lab-qemu-build
+      spaceCheck(8, 'building the QEMU package (a 14 GB thin guest; the build tree about 4 GB)');
+      const env = { LAB_ENV: 'lab.image.env' };
+      const role = 'qemu-build';
+      // a failed step stops here and leaves the guest up for a look (LAB_ENV=lab.image.env icesuite lab destroy qemu-build)
+      icesuite(['lab', 'up', role], { env });
+      icesuite(['lab', 'push', role], { env });
+      icesuite(['lab', 'exec', '-r', role, 'bash qemu/build-deb.sh'], { env });
+      fs.mkdirSync(dir, { recursive: true });
+      icesuite(['lab', 'pull', '/home/lab/qemu-deb/', dir, role], { env });
+      icesuite(['lab', 'down', role], { env });
+      icesuite(['lab', 'destroy', role], { env });
+      console.log(`qemu: ${path.join(dir, debs().pop() || '?')}`);
+      return;
+    }
+    case 'install': {   // on this host: beside the system QEMU, under /opt/icesuite-qemu
+      const deb = args[1] ? path.resolve(args[1]) : (debs().length ? path.join(dir, debs().pop()) : die('no package built yet (icesuite lab qemu build)'));
+      process.exit(run('sudo', ['apt-get', 'install', '-y', '--reinstall', deb]));
+    }
+    case 'remove': process.exit(run('sudo', ['apt-get', 'remove', '-y', 'icesuite-qemu']));
+    case 'check': process.exit(run('bash', [path.join(PKG, 'qemu', 'check.sh')]));
+    case 'status': {
+      const q = sh('dpkg-query', ['-W', '-f', '${Version} ${db:Status-Abbrev}', 'icesuite-qemu']);
+      console.log(`installed: ${q.status === 0 && q.stdout.includes(' ii ') ? q.stdout.split(' ')[0] : 'no'}`);
+      console.log(`built: ${debs().join(', ') || 'none'} (${dir.replace(os.homedir(), '~')})`);
+      return;
+    }
+    default: die(`unknown qemu command "${sub}"`, 2);
+  }
+}
+
 const [cmd, ...rest] = process.argv.slice(2);
 switch (cmd) {
   case 'server': serverCmd(rest); break;
@@ -297,9 +336,10 @@ switch (cmd) {
   case 'win': winCmd(rest); break;
   case 'guests': guestsCmd(rest); break;
   case 'hw': hwCmd(rest); break;
+  case 'qemu': qemuCmd(rest); break;
   case undefined: case 'help': case '--help': case '-h': {
     const src = fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n');
-    console.log(src.slice(1, 10).map((l) => l.replace(/^\/\/ ?/, '')).join('\n')); break;
+    console.log(src.slice(1, 11).map((l) => l.replace(/^\/\/ ?/, '')).join('\n')); break;
   }
   default: die(`unknown command "${cmd}" (try: icesuite labkit help)`, 2);
 }

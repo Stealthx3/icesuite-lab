@@ -41,9 +41,27 @@ is large (12 GB of memory), so never leave it running.
 - Servers: `icesuite labkit server up jellyfin@12`, then `icesuite labkit server url jellyfin@12`
 - Windows: `icesuite labkit win build`, `win provision`, `win check`, `win up`, `win down`
 - Kit: `icesuite labkit hw list` (profiles and their layers), `hw attach GUEST PROFILE [--layer 1|2]`, `hw list GUEST`,
-  `hw detach GUEST [PROFILE]`. Layer 2 needs a guest kernel with DRM and uinput: Debian's cloud kernel has neither
-  (uhid pads work on it), so install `linux-image-amd64` in the guest first. What hw attached is kept in
-  `~/.local/state/icesuite-lab/hw/<guest>.json`.
+  `hw detach GUEST [PROFILE]`. What hw attached is kept in `~/.local/state/icesuite-lab/hw/<guest>.json`.
+- Kit, layer 3: `icesuite labkit qemu build` (the package, in a clean short-lived guest), `qemu install` and
+  `qemu remove` (on a host, with sudo), `qemu check`, `qemu status`. The package installs under `/opt/icesuite-qemu`,
+  beside the system QEMU, never over it.
+
+## Which kit features need the generic kernel
+
+Every base image today (`lab-base-debian13` and the five `icesuite-img-*`) boots **Debian's cloud kernel**
+(`*-cloud-amd64`), which has no DRM driver and no uinput. For a guest that uses the kit:
+
+| Kit feature | Cloud kernel | Needs `linux-image-amd64` |
+| --- | --- | --- |
+| Display profiles, layer 2 (`hw attach GUEST hdr-pq-1080p`) | no: no `/sys/class/drm` | yes (virtio-gpu) |
+| Display profiles, layer 1 (resolution) | the setting applies, but the guest has no display driver to use it | yes, to see it in the guest |
+| Pads over uhid (DualSense, Switch Pro) | yes: hid-playstation, hid-nintendo bind | no |
+| Pads over uinput (Xbox Series, 8BitDo Pro 2, Steam Virtual Gamepad) | no: no `/dev/uinput` | yes |
+| HDMI sinks, layer 3 (snd-hda-intel, snd-hda-codec-hdmi) | to be checked with 1.4 | likely |
+
+To switch a guest: `sudo apt-get install linux-image-amd64 && sudo apt-get purge 'linux-image-*cloud*'`, then
+reboot (take a snapshot first). `hw` names the missing piece when a guest can't take a profile. An `hw` base
+variant with the generic kernel as the default is planned (PLAN 0.8).
 - Audit: `icesuite labkit guests` (or `--json`); with devkit 1.2.0+ also `icesuite lab guests`, and `icesuite audit` runs it
 - With devkit 1.2.0+ every `icesuite labkit X` is also `icesuite lab X`
 
