@@ -63,3 +63,10 @@ is large (12 GB of memory), so never leave it running.
   `icesuite-img-rust-20261217.qcow2` built (4.4 GiB), booted fresh and passed its smoke check; added to
   this machine's bases as `rust`. The server guest was shut down to make room under the cap; `icesuite labkit
   server up` restarts it. Windows guest disk capped at 80 GB thin.
+- 2026-12-17: Windows 11 development guest built from `windows/win11-dev.sh` (Windows 11 Pro 25H2, build
+  26200, unattended, unactivated: no expiry). Toolchains from `windows/provision.ps1`: Visual Studio 2022
+  Build Tools 17.14 (MSVC, CMake, Ninja), Qt 6.8.3 for MSVC 2022, Microsoft OpenJDK 21, Gradle 8.14.3,
+  Rust 1.100.1 (x86_64-pc-windows-msvc), .NET SDK 10.0.405 and 9.0.321. WS1 gate (`win check`): msvc, qt6,
+  jdk+gradle, rust-msvc and dotnet all ok. Disk: 28 GiB used of an 80 GB thin cap. Windows ignores the
+  ACPI power button with a user logged on, so `win down` shuts it down over SSH. Shut off after the gate.
+

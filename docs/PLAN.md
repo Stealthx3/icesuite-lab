@@ -24,8 +24,8 @@ build now checks a 40 GB free-space floor first (`lib/space.sh`).
 - [x] **W.1** Build script: UEFI with Secure Boot, a TPM 2.0, unattended install from Microsoft's official ISO, OpenSSH, driven from the host
 - [x] **W.2** Toolchains script: MSVC (Build Tools), Qt 6 for MSVC, JDK 21 and Gradle, Rust's MSVC target, .NET 10 and 9
 - [x] **W.3** The UEFI/TPM change to the VM Lab Standard drafted for the coordinating session; interim host exception in `docs/LAB.md`
-- [ ] **W.4** The guest built and provisioned from the scripts (21 Dec)
-- [ ] **W.5** Gate: the guest is built from a script; each toolchain builds a hello-world; its licence state is recorded (unactivated, no expiry) (22 Dec)
+- [x] **W.4** The guest built and provisioned from the scripts (17 Dec; 28 GiB of its 80 GB thin disk)
+- [ ] **W.5** Gate: the guest is built from a script; each toolchain builds a hello-world; its licence state is recorded (unactivated, no expiry). Passed 17 Dec, waiting for the owner's acceptance
 
 ## Phase 2 — Servers first, then scenarios (17 Dec – 3 Jan)
 - [x] **2.1** The shared server guest's scripts: Jellyfin 12.4 and 10.11 in rootless podman, seeded test media, plug-ins (copied from IceFin Player)
