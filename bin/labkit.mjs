@@ -13,7 +13,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { planPorts, listeningPorts, findServer } from '../lib/ports.mjs';
 import { parseList, findings, toMarkdown } from '../lib/guests.mjs';
@@ -175,7 +175,7 @@ function guestsCmd(args) {
 function guestSsh(uri, g) {
   const ip = (sh('virsh', ['-q', '-c', uri, 'domifaddr', g, '--source', 'lease']).stdout.match(/ipv4\s+([\d.]+)/) || [])[1] || die(`no IP for ${g} (is it running?)`);
   const key = (process.env.LAB_SSH_KEY || path.join(os.homedir(), '.ssh', 'id_ed25519.pub')).replace(/\.pub$/, '');
-  const o = ['-i', key, '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null', '-o', 'LogLevel=ERROR', '-o', 'ConnectTimeout=5'];
+  const o = ['-i', key, '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null', '-o', 'LogLevel=ERROR', '-o', 'ConnectTimeout=5', '-o', 'IdentitiesOnly=yes', '-o', 'IdentityAgent=none'];
   const at = `${process.env.LAB_USER || 'lab'}@${ip}`;
   const run = (cmd, { quiet = false } = {}) => {
     const r = spawnSync('ssh', [...o, at, cmd], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
@@ -224,7 +224,7 @@ function suiteGuestsRunning() {
 }
 function avSsh() {
   const key = (process.env.LAB_SSH_KEY || path.join(os.homedir(), '.ssh', 'id_ed25519.pub')).replace(/\.pub$/, '');
-  const o = ['-i', key, '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null', '-o', 'LogLevel=ERROR', '-o', 'ConnectTimeout=5'];
+  const o = ['-i', key, '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null', '-o', 'LogLevel=ERROR', '-o', 'ConnectTimeout=5', '-o', 'IdentitiesOnly=yes', '-o', 'IdentityAgent=none'];
   const at = `${process.env.LAB_USER || 'lab'}@127.0.0.1`;
   const run = (cmd, { quiet = false } = {}) => {
     const r = spawnSync('ssh', [...o, '-p', String(AV_PORT), at, cmd], { encoding: 'utf8', stdio: ['ignore', 'pipe', quiet ? 'ignore' : 'inherit'] });
@@ -270,18 +270,35 @@ function avCmd(args) {
       const key = fs.readFileSync(process.env.LAB_SSH_KEY || path.join(os.homedir(), '.ssh', 'id_ed25519.pub'), 'utf8').trim();
       const seed = path.join(dir, 'seed');
       fs.mkdirSync(seed, { recursive: true });
-      fs.writeFileSync(path.join(seed, 'user-data'), `#cloud-config\nhostname: ${AV}\nusers:\n  - name: lab\n    sudo: ALL=(ALL) NOPASSWD:ALL\n    shell: /bin/bash\n    ssh_authorized_keys:\n      - ${key}\n`);
+      fs.writeFileSync(path.join(seed, 'user-data'), `#cloud-config\nhostname: ${AV}\nusers:\n  - name: lab\n    sudo: ALL=(ALL) NOPASSWD:ALL\n    shell: /bin/bash\n    groups: [audio, video]\n    ssh_authorized_keys:\n      - ${key}\n`
+        + 'write_files:\n  - path: /etc/modprobe.d/icesuite-av.conf\n    content: |\n      # the HDMI sink stays awake between streams (IceFin\'s Virtual AV rows need it)\n      options snd_hda_intel power_save=0\n');
       fs.writeFileSync(path.join(seed, 'meta-data'), `instance-id: ${AV}\nlocal-hostname: ${AV}\n`);
       if (sh('genisoimage', ['-quiet', '-output', path.join(dir, 'seed.iso'), '-volid', 'cidata', '-joliet', '-rock', path.join(seed, 'user-data'), path.join(seed, 'meta-data')]).status !== 0) die('genisoimage failed');
     }
-    const r = spawnSync(avQemu, ['-name', `${AV},process=${AV}`, '-enable-kvm', '-cpu', 'host', '-m', '4096', '-smp', '4',
-      '-display', 'none', '-serial', `file:${path.join(dir, 'serial.log')}`, '-daemonize', '-pidfile', path.join(dir, 'pid'),
+    // an earlier run's captures move aside: a new QEMU numbers its segments from 1 again
+    const cap = path.join(dir, 'capture');
+    const old = fs.readdirSync(cap).filter((f) => /^(seg-|events\.jsonl)/.test(f));
+    if (old.length) {
+      const keep = path.join(cap, `before-${new Date().toISOString().replace(/[-:]/g, '').slice(0, 15)}`);
+      fs.mkdirSync(keep);
+      for (const f of old) fs.renameSync(path.join(cap, f), path.join(keep, f));
+      console.log(`hw av: ${old.length} earlier capture files moved to ${keep.replace(os.homedir(), '~')}`);
+    }
+    // not -daemonize: that sends QEMU's stderr nowhere; detached, with its stderr in qemu.log
+    fs.rmSync(path.join(dir, 'pid'), { force: true });
+    const log = fs.openSync(path.join(dir, 'qemu.log'), 'a');
+    fs.writeSync(log, `\n== ${new Date().toISOString()} hw av up\n`);
+    const child = spawn(avQemu, ['-name', `${AV},process=${AV}`, '-enable-kvm', '-cpu', 'host', '-m', '4096', '-smp', '4',
+      '-display', 'none', '-serial', `file:${path.join(dir, 'serial.log')}`, '-pidfile', path.join(dir, 'pid'),
       '-qmp', `unix:${path.join(dir, 'qmp.sock')},server=on,wait=off`,
       '-drive', `file=${disk()},if=virtio`, '-drive', `file=${path.join(dir, 'seed.iso')},media=cdrom,readonly=on`,
       '-nic', `user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:${AV_PORT}-:22`, '-device', 'virtio-vga',
       '-device', 'ich9-intel-hda,id=hda',
-      '-device', `hda-hdmi-sink,id=sink,bus=hda.0,connected=off,capture=${path.join(dir, 'capture')}`], { encoding: 'utf8' });
-    if (r.status !== 0) die(`QEMU did not start: ${(r.stderr || '').trim()}`);
+      '-device', `hda-hdmi-sink,id=sink,bus=hda.0,connected=off,capture=${path.join(dir, 'capture')}`],
+    { detached: true, stdio: ['ignore', log, log] });
+    child.unref();
+    for (let i = 0; i < 20 && !avPid(); i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
+    if (!avPid()) die(`QEMU did not start: ${fs.readFileSync(path.join(dir, 'qemu.log'), 'utf8').trim().split('\n').slice(-3).join(' / ')}`);
     const g = avSsh();
     for (let i = 0; i < 60; i++) {
       if (g.run('true', { quiet: true }).status === 0) { console.log(`hw av: ${AV} up (ssh 127.0.0.1:${AV_PORT}; the sink disconnected until hw attach)`); return; }

@@ -45,7 +45,7 @@ build now checks a 40 GB free-space floor first (`lib/space.sh`).
 - [x] **1.1b** Display (EDID, `edid-decode --check`) and controller (HID) profiles: the HDR and SDR displays of IceFin Player's headless HDR tests, the five pad families of its virtual pads; in `kit/check.py`
 - [x] **1.2** `hw attach`, `detach` and `list` for layers 1–2: displays at layer 1 (the virtio display's resolution) and layer 2 (the profile's exact EDID through `drm.edid_firmware`), the five pads at layer 2 (uhid, uinput); HDMI sinks wait for layer 3, the UAC2 DAC stays data
 - [x] **1.3** The QEMU Debian package in `/opt/icesuite-qemu` with `qemu install` and `qemu check` for layer 3: `icesuite-qemu 10.0.6+icesuite1` (16 MB) built in a clean guest, checked in a guest beside Debian's own QEMU; installing it on this workstation is the owner's step (sudo)
-- [ ] **1.4** Gate: IceFin Player's Virtual AV rows and the 40 public sinks give the same results through `icesuite lab hw` as through today's tier. Sink half passed 17 Dec (`hw sinks` 47/47 on `lab-icesuite-lab-av`, `docs/gates/P1.md`); open: Icefin's own rows, run with IceFin Player's session
+- [ ] **1.4** Gate: IceFin Player's Virtual AV rows and the 40 public sinks give the same results through `icesuite lab hw` as through today's tier. Passed 17 Dec (`docs/gates/P1.md`): 198/198 rows (161/161 public-sink rows) and 47/47 sinks, as today's tier; waiting for the owner's acceptance
 
 ## Phase 3 — Walk, harness, matrix (4–10 Jan)
 - [ ] **3.1** The QA crawler generalized from IceFin Player's walker
