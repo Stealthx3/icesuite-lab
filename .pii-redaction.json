@@ -12,7 +12,8 @@
     "0.0.1.0",
     "test@example.invalid",
     "AuthenticateByName",
-    "Me"
+    "Me",
+    "lab@example.invalid"
   ],
   "skip": [
     "qemu/COPYING"

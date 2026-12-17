@@ -19,3 +19,6 @@ machine.json
 *.swp
 .DS_Store
 Thumbs.db
+
+# Python bytecode
+__pycache__/
