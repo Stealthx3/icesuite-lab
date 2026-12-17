@@ -1,0 +1,58 @@
+# Lab — icesuite-lab
+
+icesuite-lab builds and tests in libvirt lab guests (VM Lab Standard v1.4) through devkit's `icesuite lab`,
+watchable in Virtual Machine Manager. It also *makes* guests for other projects: base images, the shared
+server guest and the Windows development guest. CI runs the unit tests on GitHub's runners.
+
+## Host (from lab.sh doctor)
+
+Recorded per machine in `~/.config/vm-lab/machine.env` and `~/.config/icesuite/machine.json`, never here.
+
+## Guest decision (§2)
+
+VM for everything: image builds need a full Debian guest to flatten into a volume; the server guest runs
+rootless podman; the Windows guest is a full VM by nature.
+
+## Guests (watch in virt-manager → QEMU/KVM)
+
+| Guest | Config | Role | Use |
+| --- | --- | --- | --- |
+| `lab-icesuite-lab-main` | `lab.env` | main | Node tests, shellcheck, PII scan |
+| `lab-icesuite-lab-server` | `lab.server.env` | server | The shared test servers for every project on this host (`icesuite labkit server`) |
+| `lab-icesuite-lab-img-<kind>` | `lab.image.env` | img-<kind> | Short-lived: builds one base image, then is destroyed (`images/build.sh`) |
+| `lab-icesuite-lab-win11dev` | `windows/win11-dev.env` | — | The Windows 11 development guest (WS1), `windows/win11-dev.sh` |
+
+At most 3 IceSuite guests run at once on the host, across every session, counting both
+`qemu:///system` and `qemu:///session`, lab-ti-* excluded, argosy-lab-* included. Run devkit's lab with
+`LAB_MAX_GUESTS_IGNORE='lab-ti-*'`. Shut every guest down at the end of each work unit; the Windows guest
+is large (12 GB of memory), so never leave it running.
+
+## Provisioning
+
+- Images: `images/<kind>.sh` inside the build guest, sharing `images/common.sh` (Node 24 from the official tarball, checksum checked).
+- Server guest: `servers/server.sh provision` (podman, ffmpeg, python3, lingering for the lab user).
+- Windows: `windows/firstlogon.ps1` from the answer-file disc, then `windows/provision.ps1` over SSH.
+
+## Commands
+
+- Tests: `icesuite lab run 'npm test 2>&1 | tail -n 30'`
+- Image: `icesuite labkit image build rust`
+- Servers: `icesuite labkit server up jellyfin@12`, then `icesuite labkit server url jellyfin@12`
+- Windows: `icesuite labkit win build`, `win provision`, `win check`, `win up`, `win down`
+- Audit: `icesuite labkit guests` (or `--json`)
+
+## Host exceptions
+
+- **The Windows 11 development guest (interim, until the VM Lab Standard's UEFI/TPM draft is decided).**
+  Windows 11 needs UEFI with Secure Boot and a TPM 2.0. The guest is made by `windows/win11-dev.sh`, not by
+  `lab.sh`: OVMF firmware with Microsoft's enrolled keys, an emulated TPM 2.0 (swtpm), its disk in the lab
+  pool, no cloud-init, OpenSSH instead of `lab-run`, and no internal snapshots (libvirt can't take them
+  with UEFI NVRAM): it is reverted by rebuilding from the script. The install disc is Microsoft's official
+  ISO from the host's read-only install-media pool. It runs unactivated. It counts toward the 3-guest cap.
+  The standard change is drafted for the coordinating session (UEFI firmware, external snapshots or revert
+  by rebuild, a console feed that isn't `lab-run`).
+
+## Log
+
+- 2026-12-17: lab set up (`lab.env`, `lab.server.env`, `lab.image.env`, `windows/win11-dev.env`). No guest
+  built: the lab pool's drive is full and guests on it are paused with an I/O error (parked for the owner).

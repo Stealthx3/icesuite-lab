@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Node ${{ matrix.node }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
+    env:
+      # devkit finds this checkout as the icesuite-lab plug-in its own .icesuite.json lists
+      ICESUITE_PLUGIN_PATH: ${{ github.workspace }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ matrix.node }}
+      - uses: Stealthx3/icesuite-devkit@v1.1.0   # installs the pinned devkit, runs icesuite doctor
+      - name: Plug-in loads
+        run: icesuite labkit help
+      - name: Tests
+        run: npm test
+
+  lint:
+    name: shellcheck and PII scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - uses: Stealthx3/icesuite-devkit@v1.1.0
+        with:
+          doctor: 'false'
+      - name: shellcheck
+        run: shellcheck --severity=warning images/*.sh servers/*.sh servers/jellyfin/*.sh windows/*.sh
+      - name: PII scan (working tree)
+        run: icesuite pii scan
+      - name: PII scan (history)
+        run: icesuite pii history

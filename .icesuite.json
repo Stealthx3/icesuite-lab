@@ -1,0 +1,21 @@
+{
+  "$schema": "https://raw.githubusercontent.com/Stealthx3/icesuite-devkit/v1.1.0/schemas/icesuite.schema.json",
+  "schemaVersion": 1,
+  "devkit": "1.1.0",
+  "project": { "name": "icesuite-lab", "title": "icesuite-lab", "repo": "Stealthx3/icesuite-lab", "kind": "tool" },
+  "standards": {
+    "PII-REDACTION-STANDARD": "v1",
+    "PROGRESS-BAR-STANDARD": "v1.1",
+    "REPO-STRUCTURE-STANDARD": "v1.1",
+    "TOKEN-USAGE-OPTIMIZATION-STANDARD": "v1.3",
+    "VM-LAB-STANDARD": "v1.4"
+  },
+  "lab": { "env": "lab.env", "roles": ["main", "server", "img-rust", "img-qt", "img-kotlin", "img-dotnet", "img-web"] },
+  "progress": { "config": "progress.config.json" },
+  "plugins": { "icesuite-lab": "0.1.0" },
+  "labkit": {
+    "servers": "servers/servers.json",
+    "images": ["rust", "qt", "kotlin", "dotnet", "web"],
+    "windows": { "guest": "lab-icesuite-lab-win11dev", "env": "windows/win11-dev.env" }
+  }
+}

@@ -1,0 +1,57 @@
+# icesuite-lab plan
+
+**Replanned 17 December 2026.** The working plan for icesuite-lab 1.0, from the binding development plan
+(IceSuite master plan, Phase 1c and WS1; `plan/components/lab.md` in the planning folder). The work started
+on 17 December, two weeks late, so the phases are re-dated below and reordered by what other sessions wait
+for: the shared Jellyfin test-server guest (IceTube, the release session's plug-in channel), the Rust base
+image (InputCaps), and the audit pieces the Phase 2 workspace audit needs in weeks 5–6. The master plan's
+20 December milestone for P4 cannot hold; the new dates are proposals for the coordinating session. Each
+phase ends at a gate the owner reviews. The progress page is generated from the checkboxes below.
+
+**Blocked on 17 December:** the lab pool's drive is full (no space for any new guest disk), so no guest
+below can be built until space is freed (SITTING-QUEUE). Every date after 17 December assumes space by
+18 December; each slips day for day until then.
+
+## Phase 0 — Scaffold, plug-in and the Rust image (17–23 Dec)
+- [x] **0.1** Repository with MIT (tooling) and GPL-2.0-or-later (`qemu/`), README, decision log, changelog, VM Lab Standard v1.4 vendored
+- [x] **0.2** `.icesuite.json` pinning devkit 1.1.0; the `labkit` section and its schema; a devkit plug-in adding `icesuite labkit`
+- [x] **0.3** Build scripts for the five Linux base images (Rust library, Qt app, Kotlin app, .NET plug-in, web stack), each with a smoke check
+- [ ] **0.4** The Rust image built from its script and handed to InputCaps (18 Dec)
+- [ ] **0.5** The other four images built from their scripts (22 Dec)
+- [ ] **0.6** devkit forwards `icesuite lab image|hw|server|…` to this plug-in, so `labkit` becomes `lab` (devkit request, sent 17 Dec)
+- [ ] **0.7** Gate: each image builds from its script on the workstation, and AudioCaps' guest rebuilt from the Rust image passes its own gates (23 Dec)
+
+## Phase W — The Windows 11 development guest, WS1 (17–22 Dec)
+- [x] **W.1** Build script: UEFI with Secure Boot, a TPM 2.0, unattended install from Microsoft's official ISO, OpenSSH, driven from the host
+- [x] **W.2** Toolchains script: MSVC (Build Tools), Qt 6 for MSVC, JDK 21 and Gradle, Rust's MSVC target, .NET 10 and 9
+- [x] **W.3** The UEFI/TPM change to the VM Lab Standard drafted for the coordinating session; interim host exception in `docs/LAB.md`
+- [ ] **W.4** The guest built and provisioned from the scripts (21 Dec)
+- [ ] **W.5** Gate: the guest is built from a script; each toolchain builds a hello-world; its licence state is recorded (unactivated, no expiry) (22 Dec)
+
+## Phase 2 — Servers first, then scenarios (17 Dec – 3 Jan)
+- [x] **2.1** The shared server guest's scripts: Jellyfin 12.4 and 10.11 in rootless podman, seeded test media, plug-ins (copied from IceFin Player)
+- [x] **2.2** Port check and remapping with one address map: `server up`, `server ports`, `server url jellyfin@12`, `--port`
+- [ ] **2.3** The server guest up with Jellyfin 12.x for IceTube and the release session's plug-in channel (19 Dec)
+- [ ] **2.4** RomM and Grimmory with seeded homebrew ROMs and public-domain books (28 Dec)
+- [ ] **2.5** `hw play` and the living-room, Deck and desk scenarios (3 Jan)
+- [ ] **2.6** Gate: IceFin Player's lab matrix passes against the shared server guest; each standard scenario's timeline matches (3 Jan)
+
+## Phase A — Audit pieces for the Phase 2 workspace audit (17–23 Dec)
+- [x] **A.1** `icesuite labkit guests`: every lab guest on both URIs, the 3-guest cap (IceSuite only), guests paused on an error, disks outside the lab pool, pool space; Markdown or JSON in devkit's audit levels
+- [ ] **A.2** devkit's `icesuite audit` runs plug-in checks (devkit request), so the lab findings join the one report (23 Dec)
+
+## Phase 1 — Kit and QEMU package (28 Dec – 3 Jan)
+- [ ] **1.1** The 45 sink profiles moved, plus eARC, ARC and UAC2; display and controller profiles; the conformity check
+- [ ] **1.2** `hw attach`, `detach` and `list` for layers 1–2
+- [ ] **1.3** The QEMU Debian package in `/opt/icesuite-qemu` with `qemu install` and `qemu check` for layer 3
+- [ ] **1.4** Gate: IceFin Player's Virtual AV rows and the 40 public sinks give the same results through `icesuite lab hw` as through today's tier
+
+## Phase 3 — Walk, harness, matrix (4–10 Jan)
+- [ ] **3.1** The QA crawler generalized from IceFin Player's walker
+- [ ] **3.2** The library harness from AudioCaps' gates; `icesuite lab matrix`
+- [ ] **3.3** Gate: the crawler walks IceFin Player and IceRom's web UI to completion; AudioCaps' gates pass through the harness
+
+## Phase 4 — Hosts and 1.0 (11–17 Jan)
+- [ ] **4.1** The host list and placement; hosted runners take CI-only jobs through icesuite-release's workflows
+- [ ] **4.2** The second host joins and installs the QEMU package (owner: the host itself)
+- [ ] **4.3** Gate: a guest with the HDMI sink placed on the second host gives the same Virtual AV results as on the workstation; tag 1.0 (owner)

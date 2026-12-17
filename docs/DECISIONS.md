@@ -1,0 +1,21 @@
+# Decision & action log
+
+User decisions and actions on this project, oldest first. Maintained by Claude per REPO-STRUCTURE-STANDARD;
+add entries with `icesuite repo-check log <kind> "<text>" --why "<reason>"`. Entries marked _(by claude)_ are
+reversible choices made on Claude's recommendation, with the owner's veto open (owner, 16 Dec).
+
+- **2026-11-28** · approval · Approved the eight foundational projects, one repository each, icesuite-lab among them
+- **2026-11-28** · decision · Public. Tooling, profiles and scenarios under MIT; the QEMU device folder under GPL-2.0-or-later, as QEMU requires
+- **2026-11-28** · decision · The custom QEMU is a Debian package built in a clean lab guest, installed into `/opt/icesuite-qemu` beside the system QEMU, removed with one command; each later host installs the same package
+- **2026-11-28** · decision · The commands ship as a plug-in package adding `icesuite lab …` subcommands to devkit's command, pinned in `.icesuite.json`
+- **2026-11-28** · decision · One test-server guest per host, shared by every project on it, with port checks and remapping
+- **2026-11-28** · decision · Lab capacity from both hosted runners and a second host (from week 4); eARC, ARC and a UAC2 DAC become kit profiles; no real-hardware sandbox check gates any 1.0
+- **2026-11-28** · approval · Create `Stealthx3/icesuite-lab` (SITTING-QUEUE item 8)
+- **2026-12-17** · decision · Use a Windows 11 VM for development: build the IceSuite Windows 11 development guest now (WS1) — _why:_ owner, 17 Dec ("Use a windows 11 VM for development"), relayed by the coordinating session
+- **2026-12-17** · decision · The 3-guest cap counts IceSuite guests only, on both qemu:///system and qemu:///session, lab-ti-* excluded, argosy-lab-* included — _why:_ owner, 17 Dec ("IceSuite only")
+- **2026-12-17** · action · Repository created as `Stealthx3/icesuite-lab`, public, root commit by the public identity
+- **2026-12-17** · decision · The Windows guest runs unactivated (Microsoft's generic Pro installation key) instead of the evaluation image; the evaluation image stays an option for the owner _(by claude)_ — _why:_ no expiry or rebuild every 90 days; reversible by rebuilding from the evaluation ISO
+- **2026-12-17** · decision · The Windows guest installs from the official Windows 11 25H2 ISO already in the host's install-media pool, read only, instead of downloading a second copy _(by claude)_ — _why:_ same image, no 7 GB download; the guest never touches another project's Windows guests
+- **2026-12-17** · decision · Until devkit forwards `icesuite lab <sub>` to a plug-in, this plug-in's commands are `icesuite labkit …` _(by claude)_ — _why:_ devkit's built-in `lab` command wins over a plug-in command of the same name; request sent to devkit through the coordinating session
+- **2026-12-17** · decision · Base images are new versioned volumes `icesuite-img-<kind>-<date>.qcow2`, flattened from a build guest; lab-base-* volumes are only read _(by claude)_ — _why:_ the lab plan's "never write to a lab-base-* volume"; a dated name lets a project pin an image and a rebuild never changes a pinned one
+- **2026-12-17** · decision · Phases re-dated (docs/PLAN.md, replanned 17 Dec): servers, the Rust image and the audit pieces first; P4 moves from 20 Dec to 17 Jan _(by claude)_ — _why:_ the session started two weeks late; the coordinating session confirms the dates
