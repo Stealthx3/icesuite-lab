@@ -14,4 +14,5 @@
 - Review fixes: full-length generated secrets; `creds.json` created with mode 600.
 - Kit: display profiles (HDR PQ/BT.2020 and SDR 1080p EDIDs built by `kit/edid.py`, `edid-decode --check` clean) and the five controller families (DualSense and Switch Pro HID descriptors, Xbox, 8BitDo and Steam evdev pads), in `kit/check.py`.
 - Kit: `icesuite lab hw list|attach|detach` for layers 1–2: a display's resolution (layer 1) or its exact EDID (layer 2), and the five pads as uhid or uinput devices in the guest (`kit/pad.py`, `kit/hw_guest.py`).
+- QEMU: the IceSuite QEMU package (QEMU 10.0.6 with `hda-hdmi-sink`, under `/opt/icesuite-qemu`), built in a clean guest; `icesuite lab qemu build|install|remove|check|status`.
 - Audit: `icesuite labkit guests` reports the guest cap, paused guests, disks outside the pool and pool space.

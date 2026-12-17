@@ -49,7 +49,7 @@ jobs:
       - name: Kit profiles (conformity check)
         run: python3 kit/check.py --edid-decode required
       - name: shellcheck
-        run: shellcheck --severity=warning images/*.sh servers/*.sh servers/jellyfin/*.sh windows/*.sh
+        run: shellcheck --severity=warning images/*.sh servers/*.sh servers/jellyfin/*.sh windows/*.sh qemu/*.sh
       - name: PII scan (working tree)
         run: icesuite pii scan
       - name: PII scan (history)
