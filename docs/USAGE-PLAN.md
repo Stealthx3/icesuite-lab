@@ -45,6 +45,10 @@ One session per 5-hour window (§6.1); no back-to-back L sessions; long builds r
 - 2026-12-17 — new tool: `image smoke` (images/verify.sh), after the boot-and-smoke check was done by hand once; used for all five images.
 
 ## Handoff
-17 Dec, late: P1.1 in PR #5 (45 sink profiles byte-identical to IceFin's, eARC/ARC/UAC2, `kit/check.py`).
-P0 and WS1 gates wait for the owner. All guests off. Next: 1.1b display EDIDs (edid-decode --check) and HID
-controller profiles, then the QEMU Debian package (1.3). Lab commands need `SSH_AUTH_SOCK=`.
+17 Dec, checkpoint: in main are P0 (gate waiting for the owner), WS1 (gate waiting), the server guest (Jellyfin
+12.4/10.11, RomM, Grimmory), P1.1 (48 audio profiles, `kit/check.py`) and `image smoke`; KIND validation in PR #7.
+Next, in a fresh session, on a new branch from main: P1.1b — display EDIDs under `profiles/display/` (sources:
+IceFin Player's headless HDR display tests, read only; every EDID must pass `edid-decode --check`, run in a guest)
+and controller HID descriptors under `profiles/input/` (five pad families from IceFin's uhid pad script), both added
+to `kit/check.py`; then 1.2 `hw attach/detach/list` and 1.3 the QEMU Debian package. All guests off.
+Lab commands need `SSH_AUTH_SOCK=`. A PR reported ready counts as merged: later changes go on a new branch.
