@@ -161,8 +161,9 @@ class Walker:
     def pad_fresh(self, url):
         """A fresh load, then the target's wake press (a page sees a pad only once it has been used on that page)."""
         self.load(url)
-        self.p.eval("typeof navigator.getGamepads === 'function' && navigator.getGamepads().length")   # Chromium polls once asked
-        time.sleep(0.3)
+        if self.t.get("pad", {}).get("gamepad_api", True):
+            self.p.eval("typeof navigator.getGamepads === 'function' && navigator.getGamepads().length")   # Chromium polls once asked
+            time.sleep(0.3)
         wake = self.t.get("pad", {}).get("wake", "dpad up")
         if wake:
             self.pad(wake)
@@ -171,7 +172,8 @@ class Walker:
         """Every control the D-pad reaches from a fresh load, with the presses that reach it. Focus is assumed to
         depend only on where it is: from each control each direction is tried once."""
         self.pad_fresh(url)
-        self.pad_seen = self.p.eval("typeof navigator.getGamepads !== 'function' || [...navigator.getGamepads()].some(Boolean)")
+        self.pad_seen = (not self.t.get("pad", {}).get("gamepad_api", True)   # an app that reads the pad itself (SDL)
+                         or self.p.eval("typeof navigator.getGamepads !== 'function' || [...navigator.getGamepads()].some(Boolean)"))
         here = self.p.eval(ACTIVE_KEY_JS)
         paths = {here: []}
         todo = [(here, d) for d in DIRS]
