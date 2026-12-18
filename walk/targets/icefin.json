@@ -1,0 +1,24 @@
+{
+ "name": "icefin",
+ "description": "IceFin Player's TV interface (Qt WebEngine), walked in IceFin's guest beside the running app: icefin-player --tv --remote-debugging-port=PORT, then crawl.py walk/targets/icefin.json --cdp PORT with WALK_SERVER (a Jellyfin URL) and --creds (that server's generated credentials). Its connect screen takes the server; it signs in by script through window.ApiClient and routes by hash",
+ "creds": "jf12",
+ "start": "#/home",
+ "signin": {
+  "steps": [
+   {"wait": "typeof tryConnect === 'function' && document.getElementById('address') !== null", "timeout": 90},
+   {"fill": {"#address": "server"}, "submit": "#connect-form"},
+   {"sleep": 5},
+   {"reconnect": true},
+   {"wait": "typeof window.ApiClient !== 'undefined' && !!window.ApiClient.serverAddress() && !!window.api", "timeout": 90},
+   {"eval": "window.ApiClient.authenticateUserByName({user}, {password}).then(r => !!r.AccessToken)"},
+   {"eval": "location.hash = '#/home'; setTimeout(() => location.reload(), 100); true"},
+   {"sleep": 8},
+   {"reconnect": true},
+   {"wait": "!!window.api && !!window.icefinTheme", "timeout": 90}
+  ],
+  "done": "#/home$"
+ },
+ "routes": [["^[^#]*#", "#"]],
+ "required": ["#/home", "#/(movies|tv|music|list|livetv|books|photos|musicvideos|homevideos)", "#/details", "#/search", "#/mypreferencesmenu", "#/video"],
+ "danger_extra": "\\b(forget|disconnect|mark (as )?(un)?played|mark (as )?(un)?watched|dislike|cancel|record|rename|edit (metadata|images|subtitles)|identify|refresh metadata|switch user|change server|select server|add server|quick connect|password|pin|download|sync|dashboard)\\b"
+}
