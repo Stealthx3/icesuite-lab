@@ -31,7 +31,8 @@
         "win",
         "guests",
         "hw",
-        "qemu"
+        "qemu",
+        "walk"
       ]
     },
     "audit": "bin/labkit.mjs guests --json",

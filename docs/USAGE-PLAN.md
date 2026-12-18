@@ -55,18 +55,22 @@ One session per 5-hour window (§6.1); no back-to-back L sessions; long builds r
 - 2026-12-17 — checkpoint at about 47% context, 32% weekly: handoff below; no slides this session.
 - 2026-12-17 — P1 gate write-up after IceFin's run (198/198), in session 3 (under 50% context).
 - 2026-12-17 — 2.5's last two devices (Deck speakers, desk headphones): opus/medium; no slides; tool candidates none.
+- 2026-12-17 — 3.1 crawler (RomM target): opus/medium; no slides; one read-only scout for IceFin's walker; tool candidates none (the crawler is itself the tool).
 
 ## Handoff
-17 Dec, 2.5 done: merged in main through #17 (P1 gate write-up) and the 2.5 audio PR: the Deck's speakers
-(`audio/analog/deck-speakers`, QEMU's hda-micro on a second HDA controller on the av guest's command line, through
-`av/boot.json`) and the desk's headphones (`audio/usb/usb-headset`, QEMU's usb-audio, UAC1, hot-plugged over QMP on
-an xHCI bus), matched by ALSA card names plus a stereo playback check. The living room, Deck and desk scenarios all
-pass in full on `lab-icesuite-lab-av`, twice with matching timelines. PLAN 2.5 is ticked.
+17 Dec, checkpoint (session 5, at about 60% context): merged in main through #19: 2.5 done (the Deck's speakers and
+the desk's headphones), the Windows guest's build from the 90-day evaluation ISO (`win build [--iso FILE]`), and the
+P0 and P1 gates (both accepted by the owner). Phase 3 is under way: #20 adds the QA crawler (`walk/crawl.py`,
+`icesuite lab walk`), and IceRom's web UI (RomM 5.5) walks to completion by mouse and keyboard from inside the
+server guest.
 
 Next, in a fresh session, each on a new branch from main:
-1. **Phase 3 waits** for the owner's P1 gate verdict (sitting-queue row 60).
-2. **2.6 gate**: IceFin Player's lab matrix against the shared server guest, and each standard scenario's timeline
-   matching (Deck and desk need `hw attach lab-icesuite-lab-av deck-speakers`, then `hw av down` and `hw av up`; take
-   it off again with `hw detach … deck-speakers` before IceFin's own rows).
+1. **3.1, the rest**: IceFin Player as a walk target. Run `walk/crawl.py TARGET.json --cdp PORT` in IceFin's guest
+   beside its app (Qt WebEngine with `--remote-debugging-port`), sign in through its own screen, and route rules for
+   its hash routes. Then pads: the kit's layer-2 pads (`kit/pad.py`) drive a headful Chromium's Gamepad API. Judge
+   RomM's first findings into `walk/judged.json` with the owner's or IceRom's QA session's word.
+2. **3.2**: the library harness from AudioCaps' gates; `icesuite lab matrix`.
+3. **Windows rebuild**: only when the coordinating session says the owner's evaluation ISO is in place. Then run
+   `win destroy`, `win build`, `win provision` and `win check`.
 All guests off. Lab commands need `SSH_AUTH_SOCK=`. Run the plug-in as `node bin/labkit.mjs …` from the checkout,
-or through devkit with `ICESUITE_PLUGIN_PATH=<checkout>`. A PR reported ready counts as merged.
+or through devkit with `ICESUITE_DEVKIT=<devkit checkout>`. A PR reported ready counts as merged.

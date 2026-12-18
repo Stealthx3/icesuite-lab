@@ -23,4 +23,5 @@
 - P1 gate: passed through `icesuite lab hw` (198/198 Virtual AV rows with IceFin Player, 47/47 sinks), waiting for the owner. `hw av`: QEMU's stderr kept, earlier captures moved aside, audio/video groups and HDA power-save off for new guests; the lab's ssh uses only the lab key.
 - Kit: the Deck's speakers (an analog HDA codec, on the av guest's command line) and the desk's USB headphones (UAC1, hot-plugged over QMP), checked by ALSA card names; stock USB keyboard and mouse over QMP on the av guest; the Deck and desk scenarios in full.
 - Windows: `win build` installs from Microsoft's Windows 11 Enterprise evaluation ISO by default (found in the install-media pool's folder, or `--iso FILE`), with no product key; the retail ISO and the generic Pro key stay as `WIN_MEDIA=retail`.
+- Walk: the QA crawler (`walk/crawl.py`, `icesuite labkit walk`): every screen of a web interface by mouse and keyboard, screenshots, a report with findings and judged rules; IceRom's web UI (RomM 5.5) as the first target.
 - Audit: `icesuite labkit guests` reports the guest cap, paused guests, disks outside the pool and pool space.
