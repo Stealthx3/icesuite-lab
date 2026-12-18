@@ -1,0 +1,19 @@
+{
+ "name": "jellyfin",
+ "description": "Jellyfin's own web UI (12.4) on the shared server guest with its seeded test media; signs in by script through window.ApiClient, as IceFin Player does, and routes by hash",
+ "server": "jellyfin@12",
+ "creds": "jf12",
+ "start": "http://127.0.0.1:8096/web/#/home",
+ "signin": {
+  "steps": [
+   {"load": "/web/"},
+   {"wait": "!!window.ApiClient && !!window.ApiClient.serverAddress()"},
+   {"eval": "window.ApiClient.authenticateUserByName({user}, {password}).then(r => !!r.AccessToken)"},
+   {"load": "/web/#/home"},
+   {"wait": "document.querySelectorAll('.card, .itemsContainer').length > 0", "timeout": 30}
+  ],
+  "done": "#/home"
+ },
+ "required": ["/web/#/home", "/web/#/details", "/web/#/(movies|tv|music)", "/web/#/search", "/web/#/mypreferencesmenu"],
+ "danger_extra": "\\b(sign ?out|forget|disconnect|mark (as )?(un)?played|mark (as )?(un)?watched|dislike|cancel|record|rename|edit (metadata|images|subtitles)|identify|refresh metadata|switch user|change server|select server|add server|quick connect|password|pin|download|sync|dashboard|play|resume|shuffle|instant mix|cast)\\b"
+}

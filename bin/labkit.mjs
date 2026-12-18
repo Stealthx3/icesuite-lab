@@ -686,7 +686,7 @@ function walkCmd(args) {
   const judged = fs.existsSync(path.join(PKG, 'walk', 'judged.json')) ? ['--judged', 'walk/judged.json'] : [];
   lab(['push', 'server']);
   lab(['exec', '-r', 'server', 'command -v chromium >/dev/null || (sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq chromium >/dev/null)']);
-  const cmd = `cd /home/lab/src && WALK_START=http://127.0.0.1:${port}/ python3 walk/crawl.py walk/targets/${name}.json --out ${out} --creds ~/servers/creds.json ${[...judged, ...pass].join(' ')}`;
+  const cmd = `cd /home/lab/src && WALK_ORIGIN=http://127.0.0.1:${port} python3 walk/crawl.py walk/targets/${name}.json --out ${out} --creds ~/servers/creds.json ${[...judged, ...pass].join(' ')}`;
   const devkit = process.env.ICESUITE_DEVKIT;
   const [bin, pre] = devkit ? [process.execPath, [path.join(devkit, 'bin', 'icesuite.mjs')]] : ['icesuite', []];
   const r = spawnSync(bin, [...pre, 'lab', 'exec', '-r', 'server', cmd], { cwd: ROOT, stdio: 'inherit', env: { ...process.env, LAB_ENV: 'lab.server.env' } });

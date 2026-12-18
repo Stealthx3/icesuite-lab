@@ -75,8 +75,19 @@ form that always works, from this checkout, is `node bin/labkit.mjs <command>` (
   `walk/targets/TARGET.json` from inside the server guest (the server on its loopback, the setup's generated
   credentials read there, headless Chromium installed in the guest on first use) and brings back
   `report.md`, `report.json` and screenshots to `~/.local/state/icesuite-lab/walk/<target>-<time>/`. Exit 0 when
-  every walk is complete. An app with its own Chromium (IceFin Player's Qt WebEngine) is walked in its guest with
-  `python3 walk/crawl.py TARGET.json --cdp PORT --out DIR`. Findings a person has judged go in `walk/judged.json`.
+  every walk is complete. Targets: `romm` (IceRom's web UI) and `jellyfin` (Jellyfin's own web UI, a sign-in by
+  script and hash routes). A sign-in is a form or a list of steps (`load`, `wait`, `fill`, `eval`, `reconnect`).
+  An app with its own Chromium (IceFin Player's Qt WebEngine) is walked in its guest beside the running app:
+  ```
+  DISPLAY=:99 QT_QPA_PLATFORM=xcb icefin-player --config-dir=$(mktemp -d) --windowed --tv --disable-gpu \
+    --remote-debugging-port=9333 &
+  WALK_SERVER=http://SERVER:8096 python3 walk/crawl.py walk/targets/icefin.json --cdp 9333 \
+    --creds ~/servers/creds.json --out ~/walk-icefin
+  ```
+  The `icefin` target starts at `#/home` on whatever page the app shows, fills its connect screen with
+  `WALK_SERVER`, signs in by script, and re-attaches to the app's page after each reload; `--creds` (or
+  `WALK_USER` and `WALK_PASSWORD`) is that server's generated sign-in, never printed. Findings a person has judged
+  go in `walk/judged.json`.
 - Kit, layer 3 package: `icesuite labkit qemu build` (the package, in a clean short-lived guest), `qemu install` and
   `qemu remove` (on a host, with sudo), `qemu check`, `qemu status`. The package installs under `/opt/icesuite-qemu`,
   beside the system QEMU, never over it.

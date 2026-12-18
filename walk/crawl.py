@@ -8,8 +8,11 @@ keyboard, and saves screenshots and a report. Python 3 stdlib only; runs in a la
 TARGET.json describes the interface (walk/targets/*.json): its start URL, how to sign in, how a URL becomes a
 screen (route rules), which controls never to press (danger, or danger_extra beside the default list), and the
 screens a complete walk must reach.
-The sign-in's credentials come from --creds (a server guest's generated ones) or the environment (WALK_USER,
-WALK_PASSWORD) and never reach the report. WALK_START overrides the target's start URL.
+The sign-in is a form, or a list of steps (load, wait, fill, eval, reconnect) for an app that signs in by script.
+Its credentials come from --creds (a server guest's generated ones) or the environment (WALK_USER, WALK_PASSWORD,
+WALK_SERVER) and never reach the report. WALK_START overrides the target's start URL; WALK_ORIGIN keeps its path
+and hash on another origin. A start with no scheme (#/home) is taken from the page of an app already running
+(--cdp, its page picked by --page or the target's "page").
 
 A walk is breadth first from the start screen. On each screen every visible control is found; controls of one
 kind (tag and classes) are tried up to --per-kind times. Each try starts from a fresh load of the screen, presses
@@ -160,27 +163,84 @@ class Walker:
         return name
 
     # ---- signing in ---------------------------------------------------------------------------------------------
+    def values(self):
+        """What a sign-in may fill or pass: user and password (--creds or WALK_USER/WALK_PASSWORD), server (WALK_SERVER)."""
+        v = {"user": os.environ.get("WALK_USER"), "password": os.environ.get("WALK_PASSWORD"),
+             "server": os.environ.get("WALK_SERVER")}
+        if self.a.creds:   # a server guest's generated credentials (servers/setup_apps.py): {name: {user, password}}
+            c = json.load(open(os.path.expanduser(self.a.creds)))[self.t.get("creds", self.t["name"])]
+            v.update(user=c["user"], password=c["password"])
+        return v
+
+    @staticmethod
+    def steps(s):
+        """A sign-in is a list of steps; the short form (path, fields, submit, wait) is a load, a fill and a pause."""
+        if "steps" in s:
+            return s["steps"]
+        return [{"load": s.get("path", "/")}, {"fill": s["fields"], "submit": s["submit"]}, {"sleep": float(s.get("wait", 3))}]
+
+    def until(self, expr, timeout=60):
+        end = time.time() + timeout
+        while time.time() < end:
+            try:
+                if self.p.eval(expr):
+                    return
+            except (RuntimeError, OSError):
+                pass
+            time.sleep(0.5)
+        raise SystemExit(f"crawl: signing in waited {timeout:g} s for {expr[:80]}")
+
     def sign_in(self):
+        """Each step: load URL (relative to the start), wait JS (until true), fill {selector: value} [submit SEL],
+        eval JS (with {user}, {password}, {server} as JSON strings), sleep S, reconnect (the app replaced its page).
+        Values never reach the report."""
         s = self.t.get("signin")
         if not s:
             return
-        self.load(urllib.parse.urljoin(self.t["start"], s.get("path", "/")))
-        cred = {"user": os.environ.get("WALK_USER"), "password": os.environ.get("WALK_PASSWORD")}
-        if self.a.creds:   # a server guest's generated credentials (servers/setup_apps.py): {name: {user, password}}
-            c = json.load(open(os.path.expanduser(self.a.creds)))[self.t.get("creds", self.t["name"])]
-            cred = {"user": c["user"], "password": c["password"]}
-        for sel, what in s["fields"].items():
-            val = cred.get(what)
-            if val is None:
-                raise SystemExit(f"crawl: no {what} for the sign-in's {sel} (--creds, or WALK_USER and WALK_PASSWORD)")
-            ok = self.p.eval(f"""(() => {{ const e = document.querySelector({json.dumps(sel)}); if (!e) return false;
-              e.focus(); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
-              set.call(e, {json.dumps(val)}); e.dispatchEvent(new Event('input', {{bubbles: true}}));
-              e.dispatchEvent(new Event('change', {{bubbles: true}})); return true; }})()""")
-            if not ok:
-                raise SystemExit(f"crawl: no {sel} on the sign-in page")
-        self.p.eval(f"document.querySelector({json.dumps(s['submit'])}).click()")
-        self.wait(float(s.get("wait", 3)))
+        v = None
+        for st in self.steps(s):
+            if "load" in st:
+                self.load(urllib.parse.urljoin(self.t["start"], st["load"]))
+            if "wait" in st:
+                self.until(st["wait"], float(st.get("timeout", 60)))
+            if "fill" in st:
+                v = v or self.values()
+                for sel, what in st["fill"].items():
+                    val = v.get(what)
+                    if val is None:
+                        raise SystemExit(f"crawl: no {what} for the sign-in's {sel} (--creds, or WALK_USER, WALK_PASSWORD, WALK_SERVER)")
+                    ok = self.p.eval(f"""(() => {{ const e = document.querySelector({json.dumps(sel)}); if (!e) return false;
+                      e.focus(); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+                      set.call(e, {json.dumps(val)}); e.dispatchEvent(new Event('input', {{bubbles: true}}));
+                      e.dispatchEvent(new Event('change', {{bubbles: true}})); return true; }})()""")
+                    if not ok:
+                        raise SystemExit(f"crawl: no {sel} on the sign-in page")
+                if st.get("submit"):
+                    self.p.eval(f"""(() => {{ const e = document.querySelector({json.dumps(st['submit'])});
+                      if (e && e.requestSubmit) e.requestSubmit(); else if (e) e.click(); return !!e; }})()""")
+            if "eval" in st:
+                v = v or self.values()
+                expr = st["eval"]
+                for k in ("user", "password", "server"):
+                    if "{" + k + "}" in expr:
+                        if v.get(k) is None:
+                            raise SystemExit(f"crawl: no {k} for the sign-in (--creds, or WALK_USER, WALK_PASSWORD, WALK_SERVER)")
+                        expr = expr.replace("{" + k + "}", json.dumps(v[k]))
+                try:
+                    self.p.eval(expr, 60)
+                except RuntimeError:
+                    raise SystemExit("crawl: a sign-in step's script failed") from None   # its text may hold a value
+            if "sleep" in st:
+                time.sleep(float(st["sleep"]))
+            if st.get("reconnect"):
+                for _ in range(60):
+                    try:
+                        self.p.connect()
+                        break
+                    except (OSError, ConnectionError, StopIteration):
+                        time.sleep(1)
+                for d in ("Page", "Runtime", "Network"):
+                    self.p.send(f"{d}.enable")
         if s.get("done") and not re.search(s["done"], self.route(self.href())):
             raise SystemExit(f"crawl: signing in did not reach {s['done']} (at {self.route(self.href())})")
 
@@ -363,10 +423,14 @@ def main():
     ap.add_argument("--judged")
     ap.add_argument("--creds", help="a JSON file of generated credentials by server name (target's creds key)")
     ap.add_argument("--size", default="1280,800")
+    ap.add_argument("--page", help="with --cdp: the page target whose URL contains this (default: the target's page, or the first)")
     a = ap.parse_args()
     target = json.load(open(a.target))
     if os.environ.get("WALK_START"):
         target["start"] = os.environ["WALK_START"]
+    elif os.environ.get("WALK_ORIGIN"):   # the server's resolved port: the target's start, on this origin
+        u = urllib.parse.urlparse(target["start"])
+        target["start"] = os.environ["WALK_ORIGIN"].rstrip("/") + urllib.parse.urlunparse(("", "", u.path, u.params, u.query, u.fragment))
     inputs = [x for x in a.input.split(",") if x]
     if not set(inputs) <= {"mouse", "keys"}:
         ap.error("--input takes mouse and keys")
@@ -386,9 +450,9 @@ def main():
     try:
         for _ in range(60):
             try:
-                page = cdp.Page(port)
+                page = cdp.Page(port, match=a.page or target.get("page"))
                 break
-            except OSError:
+            except (OSError, ConnectionError):
                 time.sleep(0.5)
         else:
             raise SystemExit(f"crawl: no browser on debugging port {port}")
@@ -396,8 +460,11 @@ def main():
             page.send(f"{d}.enable")
         w, h = (int(x) for x in a.size.split(","))
         page.send("Emulation.setDeviceMetricsOverride", {"width": w, "height": h, "deviceScaleFactor": 1, "mobile": False})
+        if not re.match(r"^[a-z][a-z0-9+.-]*:", target["start"]):   # an app's own page: start from where it is
+            target["start"] = urllib.parse.urljoin(page.eval("location.href"), target["start"])
         walker = Walker(page, target, a.out, a)
         walker.sign_in()
+        walker.origin = "{0.scheme}://{0.netloc}".format(urllib.parse.urlparse(walker.href()))
         rep = {"target": target["name"], "start": walker.route(target["start"]), "when": time.strftime("%Y-%m-%d %H:%M"),
                "walks": [walker.walk(how) for how in inputs]}
     finally:
