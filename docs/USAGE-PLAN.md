@@ -54,21 +54,19 @@ One session per 5-hour window (§6.1); no back-to-back L sessions; long builds r
 - 2026-12-17 — IR remote and 4K TV: opus/medium; no slides; tool candidates none.
 - 2026-12-17 — checkpoint at about 47% context, 32% weekly: handoff below; no slides this session.
 - 2026-12-17 — P1 gate write-up after IceFin's run (198/198), in session 3 (under 50% context).
+- 2026-12-17 — 2.5's last two devices (Deck speakers, desk headphones): opus/medium; no slides; tool candidates none.
 
 ## Handoff
-17 Dec, checkpoint (session 3, at about 47% context): merged in main, #8–#15: display and controller profiles
-(P1.1b), `hw attach/detach/list` (1.2), the QEMU package (1.3, installed on the host by the owner), the `hw` base
-image (0.8), `hw play` with the living-room, Deck and desk scenarios, the layer-3 guest `lab-icesuite-lab-av`
-(`hw av`, a plain QEMU process: libvirt's AppArmor won't run /opt/icesuite-qemu), `hw sinks` (47/47), the IR
-remote (rc-loopback) and a 4K HDR TV. The living room passes in full on the av guest.
+17 Dec, 2.5 done: merged in main through #17 (P1 gate write-up) and the 2.5 audio PR: the Deck's speakers
+(`audio/analog/deck-speakers`, QEMU's hda-micro on a second HDA controller on the av guest's command line, through
+`av/boot.json`) and the desk's headphones (`audio/usb/usb-headset`, QEMU's usb-audio, UAC1, hot-plugged over QMP on
+an xHCI bus), matched by ALSA card names plus a stereo playback check. The living room, Deck and desk scenarios all
+pass in full on `lab-icesuite-lab-av`, twice with matching timelines. PLAN 2.5 is ticked.
 
 Next, in a fresh session, each on a new branch from main:
-1. **1.4 gate**: done 17 Dec (198/198 with IceFin, `docs/gates/P1.md`), put to the coordinating session; the
-   verdict is the owner's.
-2. **2.5's last two devices**: the Deck's speakers and the desk's headphones. Both are analog or USB audio, which
-   libvirt can't hot-plug: a new profile kind (say `audio/analog/`, a stock HDA output codec, and a USB headset on
-   QEMU's usb-audio, UAC1) attached by changing the guest's definition (from the next boot) or on the av guest's
-   QEMU command line, with `audio` expectations by ALSA card name. Then tick 2.5; its gate (2.6) needs IceFin's
-   lab matrix against the shared server guest.
+1. **Phase 3 waits** for the owner's P1 gate verdict (sitting-queue row 60).
+2. **2.6 gate**: IceFin Player's lab matrix against the shared server guest, and each standard scenario's timeline
+   matching (Deck and desk need `hw attach lab-icesuite-lab-av deck-speakers`, then `hw av down` and `hw av up`; take
+   it off again with `hw detach … deck-speakers` before IceFin's own rows).
 All guests off. Lab commands need `SSH_AUTH_SOCK=`. Run the plug-in as `node bin/labkit.mjs …` from the checkout,
 or through devkit with `ICESUITE_PLUGIN_PATH=<checkout>`. A PR reported ready counts as merged.

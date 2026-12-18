@@ -1,13 +1,18 @@
-# Deck mode (master plan, the kit's "Together" row): a handheld's 1280x800 panel and its controls behind Steam's
-# virtual pad; Steam restarts its pad (it goes away and comes back). Not yet: the speakers (no kit profile).
+# Deck mode (master plan, the kit's "Together" row): a handheld's 1280x800 panel, its controls behind Steam's
+# virtual pad and its built-in speakers; Steam restarts its pad (it goes away and comes back).
+# The speakers are an HDA codec from boot (they can't be unplugged): play this on lab-icesuite-lab-av after
+# `hw attach lab-icesuite-lab-av deck-speakers` and a restart of that guest; on any other guest they are skipped.
 devices
   display deck-panel-800p
   pad steam-virtual
+  audio deck-speakers
 events
   0:10 unplug steam-virtual
   0:15 plug steam-virtual
 expect
   0:00 display 1280x800 sdr
   0:00 pad steam-virtual
+  0:00 audio deck-speakers
   0:10 no pad steam-virtual
   0:15 pad steam-virtual
+  0:15 audio deck-speakers

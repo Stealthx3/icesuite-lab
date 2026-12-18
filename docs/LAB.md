@@ -59,7 +59,12 @@ form that always works, from this checkout, is `node bin/labkit.mjs <command>` (
   and with `--repeat 2` checks that both runs give the same timeline. Layer-3 devices are skipped and say so.
 - Kit, layer 3 guest: `hw av up|down|status|destroy`; then `hw attach lab-icesuite-lab-av <sink profile>` (the sink's
   ELD over QMP, checked against `/proc/asound` in the guest), `hw sinks` (every sink profile, the P1 gate's sink
-  half), and `hw play lab-icesuite-lab-av living-room` (the receiver included).
+  half), and `hw play lab-icesuite-lab-av living-room` (the receiver included). Analog and USB audio run there too:
+  `hw attach lab-icesuite-lab-av usb-headset` hot-plugs QEMU's usb-audio (UAC1) over QMP; `hw attach
+  lab-icesuite-lab-av deck-speakers` puts an HDA codec on its own controller on the guest's command line
+  (`av/boot.json`), so it is there from the next `hw av down` and `hw av up` (HDA codecs don't hot-plug), and
+  `hw detach lab-icesuite-lab-av deck-speakers` takes it off again. Each is checked by its ALSA card names and a
+  second of stereo PCM. The HDMI sink's card stays card 0. The Deck and desk scenarios play in full there.
 - Kit, layer 3 package: `icesuite labkit qemu build` (the package, in a clean short-lived guest), `qemu install` and
   `qemu remove` (on a host, with sudo), `qemu check`, `qemu status`. The package installs under `/opt/icesuite-qemu`,
   beside the system QEMU, never over it.

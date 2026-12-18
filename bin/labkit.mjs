@@ -211,6 +211,14 @@ function qmp(command, args) {
   if (r.status !== 0) die(`QMP ${command}: ${(r.stderr || '').trim()}`);
   return JSON.parse(r.stdout || 'null');
 }
+// Analog outputs on the av guest's command line (HDA codecs don't hot-plug): av/boot.json {"analog": [profile id]},
+// set by hw attach and hw detach, read by hw av up. Each gets its own HDA controller after the HDMI sink's, so the
+// sink's card keeps its number (IceFin's Virtual AV rows use it).
+const avBootFile = () => path.join(avDir(), 'boot.json');
+const avBoot = () => (fs.existsSync(avBootFile()) ? JSON.parse(fs.readFileSync(avBootFile(), 'utf8')) : { analog: [] });
+function avBootSave(b) { fs.mkdirSync(avDir(), { recursive: true }); fs.writeFileSync(avBootFile(), JSON.stringify(b, null, 1) + '\n'); }
+const avDevId = (name) => `ua-icesuite-${name}`;
+function avPeripherals() { return (qmp('qom-list', { path: '/machine/peripheral' }) || []).map((x) => x.name); }
 function poolPath(pool) {
   return (sh('virsh', ['-c', 'qemu:///system', 'pool-dumpxml', pool]).stdout.match(/<path>([^<]+)<\/path>/) || [])[1] || die(`no pool ${pool}`);
 }
@@ -247,6 +255,11 @@ function avCmd(args) {
     const pid = avPid();
     console.log(`${AV}: ${pid ? `running (pid ${pid}, ssh 127.0.0.1:${AV_PORT})` : 'not running'}; disk ${fs.existsSync(disk()) ? 'present' : 'none'}`);
     if (pid) console.log(`  sink: connected=${qmp('qom-get', { path: '/machine/peripheral/sink', property: 'connected' })}`);
+    const on = pid ? avPeripherals() : [];
+    for (const id of avBoot().analog) {
+      const name = id.split('/').pop();
+      console.log(`  analog ${name}: ${pid ? (on.includes(avDevId(name)) ? 'on the command line' : 'from the next hw av up') : 'at the next hw av up'}`);
+    }
     return;
   }
   if (sub === 'up') {
@@ -288,13 +301,19 @@ function avCmd(args) {
     fs.rmSync(path.join(dir, 'pid'), { force: true });
     const log = fs.openSync(path.join(dir, 'qemu.log'), 'a');
     fs.writeSync(log, `\n== ${new Date().toISOString()} hw av up\n`);
+    const analog = avBoot().analog.flatMap((id, i) => {
+      const p = hw.findProfile(path.join(PKG, 'profiles'), id);
+      return ['-device', `ich9-intel-hda,id=hda-a${i}`, '-device', `${p.data.codec},id=${avDevId(p.name)},bus=hda-a${i}.0,audiodev=lab-none`];
+    });
     const child = spawn(avQemu, ['-name', `${AV},process=${AV}`, '-enable-kvm', '-cpu', 'host', '-m', '4096', '-smp', '4',
       '-display', 'none', '-serial', `file:${path.join(dir, 'serial.log')}`, '-pidfile', path.join(dir, 'pid'),
       '-qmp', `unix:${path.join(dir, 'qmp.sock')},server=on,wait=off`,
       '-drive', `file=${disk()},if=virtio`, '-drive', `file=${path.join(dir, 'seed.iso')},media=cdrom,readonly=on`,
       '-nic', `user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:${AV_PORT}-:22`, '-device', 'virtio-vga',
       '-device', 'ich9-intel-hda,id=hda',
-      '-device', `hda-hdmi-sink,id=sink,bus=hda.0,connected=off,capture=${path.join(dir, 'capture')}`],
+      '-device', `hda-hdmi-sink,id=sink,bus=hda.0,connected=off,capture=${path.join(dir, 'capture')}`,
+      // USB devices (a headset, a keyboard, a mouse) hot-plug through QMP; analog and USB sound play into nothing
+      '-device', 'qemu-xhci,id=xhci', '-audiodev', 'none,id=lab-none', ...analog],
     { detached: true, stdio: ['ignore', log, log] });
     child.unref();
     for (let i = 0; i < 20 && !avPid(); i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
@@ -338,6 +357,23 @@ function avAttachAudio(p) {
   const g = avSsh();
   g.put([path.join(PKG, 'kit', 'hw_guest.py'), path.join(PKG, 'kit', 'eld.py'), p.path]);
   return g.run(`sudo python3 /var/tmp/icesuite-hw/hw_guest.py eld-verify /var/tmp/icesuite-hw/${p.name}.json`).status === 0;
+}
+// layer 3, analog and USB audio on the av guest: the card must show up in the guest under the profile's ALSA name
+function avCardVerify(p, present = true) {
+  const g = avSsh();
+  g.put([path.join(PKG, 'kit', 'hw_guest.py'), p.path]);
+  return g.run(`sudo python3 /var/tmp/icesuite-hw/hw_guest.py card-verify /var/tmp/icesuite-hw/${p.name}.json${present ? '' : ' absent'}`).status === 0;
+}
+// a USB device on the av guest's xHCI bus: plugged with device_add, pulled with device_del
+function avUsb(driver, name, plug, extra = {}) {
+  const id = avDevId(name);
+  const there = () => avPeripherals().includes(id);
+  if (plug) {
+    if (!there()) qmp('device_add', { driver, id, bus: 'xhci.0', ...extra });
+  } else if (there()) {
+    qmp('device_del', { id });
+    for (let i = 0; i < 20 && there(); i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 250);
+  }
 }
 function avSinkConnected(on) {
   qmp('qom-set', { path: '/machine/peripheral/sink', property: 'connected', value: on });
@@ -413,7 +449,7 @@ function hwCmd(args) {
     let p;
     try { p = hw.findProfile(root, ref); } catch (e) { die(e.message); }
     let layer;
-    try { layer = hw.pickLayer(p.kind, asked); } catch (e) { die(e.message); }
+    try { layer = hw.pickLayer(p.kind, asked, p.data); } catch (e) { die(e.message); }
     if (layer === 3 && guest !== AV) {
       die(`layer 3 runs on ${AV}, the guest on the IceSuite QEMU: icesuite lab hw av up, then hw attach ${AV} ${p.name} (libvirt can't run that QEMU on this host: docs/LAB.md)`);
     }
@@ -421,7 +457,21 @@ function hwCmd(args) {
     if (p.kind === 'display' && st.attached.some((a) => a.kind === 'display' && a.profile !== p.id)) {
       die(`${guest} already has a display attached; hw detach ${guest} first`);
     }
-    if (layer === 3) {
+    if (layer === 3 && p.kind === 'audio-usb') {
+      if (!avPid()) die(`${AV} is not running (icesuite lab hw av up)`);
+      avUsb(p.data.device, p.name, true, { audiodev: 'lab-none' });
+      if (!avCardVerify(p)) die(`${guest} does not show ${p.name}'s sound card`);
+      console.log(`hw: ${p.id} attached to ${guest} (layer 3: QEMU's ${p.data.device}, hot-plugged on the xHCI bus)`);
+    } else if (layer === 3 && p.kind === 'audio-analog') {
+      const b = avBoot();
+      if (!b.analog.includes(p.id)) { b.analog.push(p.id); avBootSave(b); }
+      if (!avPid() || !avPeripherals().includes(avDevId(p.name))) {
+        console.log(`hw: ${p.id} goes on ${AV}'s command line from its next start (HDA codecs don't hot-plug): hw av down, then hw av up`);
+        return;
+      }
+      if (!avCardVerify(p)) die(`${guest} does not show ${p.name}'s sound card`);
+      console.log(`hw: ${p.id} attached to ${guest} (layer 3: QEMU's ${p.data.codec} on its own HDA controller, from boot)`);
+    } else if (layer === 3) {
       if (!avAttachAudio(p)) die(`${guest} does not read ${p.name}'s ELD back`);
       for (const a of st.attached.filter((x) => x.kind === 'audio-hdmi' && x.profile !== p.id)) console.log(`hw: ${a.profile} replaced`);
       st.attached = st.attached.filter((x) => x.kind !== 'audio-hdmi');
@@ -469,7 +519,17 @@ function hwCmd(args) {
   if (ref && !pick.length) die(`${ref} is not attached to ${guest} (icesuite lab hw list ${guest})`);
   for (const a of pick) {
     const name = a.profile.split('/').pop();
-    if (a.kind === 'audio-hdmi') {
+    if (a.kind === 'audio-analog') {
+      if (!ref) { console.log(`hw: ${a.profile} stays on ${AV}'s command line (hw detach ${AV} ${name} takes it off from the next start)`); continue; }
+      const b = avBoot();
+      b.analog = b.analog.filter((x) => x !== a.profile);
+      avBootSave(b);
+      console.log(`hw: ${a.profile} off ${AV}'s command line from its next start`);
+      continue;
+    }
+    if (a.kind === 'audio-usb') {
+      if (avPid()) avUsb('usb-audio', name, false);
+    } else if (a.kind === 'audio-hdmi') {
       if (avPid()) avSinkConnected(false);
     } else if (a.kind === 'display' && a.layer === 1) {
       const tmp = path.join(os.tmpdir(), `icesuite-hw-${process.pid}.xml`);
@@ -484,7 +544,7 @@ function hwCmd(args) {
     }
     console.log(`hw: ${a.profile} detached from ${guest}${a.layer === 1 ? ' (from its next boot)' : ''}`);
   }
-  st.attached = st.attached.filter((a) => !pick.includes(a));
+  st.attached = st.attached.filter((a) => !pick.includes(a) || (a.kind === 'audio-analog' && !ref));
   save(st);
 }
 
@@ -506,7 +566,16 @@ function hwPlay({ uri, guest, ref, speed, repeat, outOpt, V, want, running, ssh,
   }));
   const skipped = new Set(guest === AV ? [] : sc.devices.filter((d) => d.kind === 'audio').map((d) => d.name));   // layer 3: the av guest only
   const ids = Object.fromEntries(sc.devices.filter((d) => d.kind === 'pad' || d.kind === 'audio').map((d) => [d.name,
-    d.kind === 'pad' ? `${profiles[d.name].data.vendor}:${profiles[d.name].data.product}` : profiles[d.name].data.monitor_name || null]));
+    d.kind === 'pad' ? `${profiles[d.name].data.vendor}:${profiles[d.name].data.product}`
+      : profiles[d.name].kind === 'audio-hdmi' ? profiles[d.name].data.monitor_name || null : profiles[d.name].data.alsa]));
+  const analog = sc.devices.filter((d) => d.kind === 'audio' && profiles[d.name].kind === 'audio-analog').map((d) => d.name);
+  const fixed = sc.events.find((e) => analog.includes(e.device));
+  if (fixed) die(`${sc.name}: ${fixed.device} is built in (an HDA codec from boot): it can't be plugged or unplugged`);
+  if (guest === AV) {
+    const on = avPeripherals();
+    const off = analog.filter((n) => !on.includes(avDevId(n)));
+    if (off.length) die(`${AV} was started without ${off.join(', ')}: ${off.map((n) => `hw attach ${AV} ${n}`).join('; ')}; then hw av down and hw av up`);
+  }
   const sleep = (ms) => { if (ms > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
   const stockXml = (name) => {
     const f = path.join(os.tmpdir(), `icesuite-stock-${process.pid}.xml`);
@@ -522,11 +591,13 @@ function hwPlay({ uri, guest, ref, speed, repeat, outOpt, V, want, running, ssh,
     let r;
     if (kind === 'display') r = guestPy(plug ? 'display-on' : 'display-off');
     else if (kind === 'pad') r = plug ? self('attach', guest, name) : self('detach', guest, name);
+    else if (kind === 'audio' && guest === AV && profiles[name].kind === 'audio-usb') r = plug ? self('attach', guest, name) : self('detach', guest, name);
     else if (kind === 'audio' && guest === AV) { avSinkConnected(plug); r = { status: 0 }; }
+    else if (kind === 'stock' && guest === AV) { avUsb(scn.STOCK[name].qemu, name, plug); r = { status: 0 }; }
     else if (kind === 'stock') {
       if (plug) { const f = stockXml(name); r = V('attach-device', guest, f, '--live'); fs.rmSync(f); } else r = V('detach-device-alias', guest, `ua-icesuite-${name}`, '--live');
     } else return 'skipped: layer 3';
-    if (kind === 'audio') { sleep(2000); return 'done'; }
+    if (kind === 'audio' && profiles[name].kind === 'audio-hdmi') { sleep(2000); return 'done'; }
     if (r.status !== 0) die(`${plug ? 'plug' : 'unplug'} ${name} failed: ${(r.stderr || r.stdout || '').trim().split('\n').pop()}`);
     sleep(1000);   // let the guest settle before the snapshot
     return 'done';
@@ -537,7 +608,7 @@ function hwPlay({ uri, guest, ref, speed, repeat, outOpt, V, want, running, ssh,
   };
   const teardown = (stock) => {
     if (sc.devices.some((d) => d.kind === 'display')) guestPy('display-on');
-    for (const n of stock) V('detach-device-alias', guest, `ua-icesuite-${n}`, '--live');
+    for (const n of stock) if (guest === AV) avUsb(scn.STOCK[n].qemu, n, false); else V('detach-device-alias', guest, `ua-icesuite-${n}`, '--live');
     self('detach', guest);
   };
 

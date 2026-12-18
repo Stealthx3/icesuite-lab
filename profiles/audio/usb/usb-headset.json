@@ -1,0 +1,24 @@
+{
+ "description": "USB headphones on a desk (a USB Audio Class 1 headset): stereo PCM at 48 kHz, 16 bits, no compressed formats. Players must decode and downmix to stereo PCM",
+ "source": "hand-made (icesuite-lab, 17 Dec 2026): the USB Audio Class 1.0 specification's stereo output as QEMU's stock usb-audio device presents it",
+ "kind": "usb-audio",
+ "uac": 1,
+ "device": "usb-audio",
+ "channels": 2,
+ "rates": [
+  48000
+ ],
+ "bits": [
+  16
+ ],
+ "alsa": {
+  "driver": "USB-Audio",
+  "name": "QEMU USB Audio"
+ },
+ "expect": {
+  "ac3": "pcm",
+  "eac3": "pcm",
+  "dts": "pcm",
+  "truehd": "pcm"
+ }
+}
