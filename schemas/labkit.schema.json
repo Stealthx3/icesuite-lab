@@ -4,12 +4,118 @@
   "type": "object",
   "additionalProperties": false,
   "properties": {
-    "servers": { "type": "string", "description": "servers.json to use (default: the plug-in's own)" },
-    "images": { "type": "array", "items": { "type": "string", "enum": ["rust", "qt", "kotlin", "dotnet", "web", "hw"] } },
-    "image": { "type": "string", "enum": ["rust", "qt", "kotlin", "dotnet", "web", "hw"], "description": "the base image this project's guests use" },
+    "servers": {
+      "type": "string",
+      "description": "servers.json to use (default: the plug-in's own)"
+    },
+    "images": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "rust",
+          "qt",
+          "kotlin",
+          "dotnet",
+          "web",
+          "hw"
+        ]
+      }
+    },
+    "image": {
+      "type": "string",
+      "enum": [
+        "rust",
+        "qt",
+        "kotlin",
+        "dotnet",
+        "web",
+        "hw"
+      ],
+      "description": "the base image this project's guests use"
+    },
     "windows": {
-      "type": "object", "additionalProperties": false,
-      "properties": { "guest": { "type": "string" }, "env": { "type": "string" } }
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "guest": {
+          "type": "string"
+        },
+        "env": {
+          "type": "string"
+        }
+      }
+    },
+    "harness": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "image",
+        "gates"
+      ],
+      "description": "the library harness (icesuite lab harness): a clean guest from this image, the provision command, then each gate",
+      "properties": {
+        "image": {
+          "type": "string",
+          "enum": [
+            "rust",
+            "qt",
+            "kotlin",
+            "dotnet",
+            "web",
+            "hw"
+          ]
+        },
+        "disk_gb": {
+          "type": "number",
+          "minimum": 14
+        },
+        "provision": {
+          "type": "string"
+        },
+        "provision_timeout": {
+          "type": "number"
+        },
+        "description": {
+          "type": "string"
+        },
+        "gates": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "run"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9._-]*$"
+              },
+              "run": {
+                "type": "string"
+              },
+              "timeout": {
+                "type": "number"
+              },
+              "env": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "devices": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   }
 }

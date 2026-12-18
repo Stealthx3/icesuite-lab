@@ -10,6 +10,8 @@
 //   icesuite labkit qemu build | install [DEB] | remove | check | status
 //   icesuite labkit hw list [GUEST] | attach GUEST PROFILE [--layer 1|2] | detach GUEST [PROFILE]   (--uri URI)
 //   icesuite labkit hw play GUEST SCENARIO [--speed N] [--repeat N] [--out FILE] | hw av up|down|status|destroy | hw sinks
+//   icesuite labkit matrix [FILE] [--groups G,…] [--only N,…] [--skip N,…] [--list] [--out DIR] [--no-push]   (lab-matrix.json)
+//   icesuite labkit harness PROJECT_DIR [--ref REF] [--only GATE,…] [--keep]   (harness/PROJECT.json or its .icesuite.json)
 //   icesuite labkit walk TARGET [--input mouse,keys] [--budget-min N] [--per-kind N]   (walk/targets/TARGET.json)
 import fs from 'node:fs';
 import os from 'node:os';
@@ -20,6 +22,7 @@ import { planPorts, listeningPorts, findServer } from '../lib/ports.mjs';
 import { parseList, findings, toMarkdown } from '../lib/guests.mjs';
 import * as hw from '../lib/hw.mjs';
 import * as scn from '../lib/scenario.mjs';
+import * as mx from '../lib/matrix.mjs';
 
 const PKG = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ROOT = process.env.ICESUITE_ROOT || process.cwd();
@@ -697,6 +700,165 @@ function walkCmd(args) {
   process.exit(r.status ?? 1);
 }
 
+// ---- matrix and harness (lib/matrix.mjs) -----------------------------------------------------------------
+const optOf = (args, f) => { const i = args.indexOf(f); return i >= 0 ? args[i + 1] : undefined; };
+const stampNow = () => new Date().toISOString().replace(/[-:]/g, '').slice(0, 15);
+function projectEnv(extra = {}) {   // the project's own lab.env, not this plug-in's server environment
+  const env = { ...process.env, ...extra };
+  if (!extra.LAB_ENV) delete env.LAB_ENV;
+  return env;
+}
+function icesuiteIn(cwd, args, env, { capture = true, timeoutMs } = {}) {
+  const devkit = process.env.ICESUITE_DEVKIT;
+  const [cmd, pre] = devkit ? [process.execPath, [path.join(devkit, 'bin', 'icesuite.mjs')]] : ['icesuite', []];
+  const r = spawnSync(cmd, [...pre, ...args], { cwd, env, encoding: 'utf8', maxBuffer: 256 << 20, timeout: timeoutMs,
+    stdio: capture ? ['ignore', 'pipe', 'pipe'] : 'inherit' });
+  return { status: r.status ?? 1, output: `${r.stdout || ''}${r.stderr || ''}` };
+}
+function runEntry(e, { cwd, env, out, pre = '' }) {
+  const t0 = Date.now();
+  const cmd = pre + mx.guestCommand(e);
+  const r = e.where === 'host'
+    ? (() => { const x = spawnSync('bash', ['-c', cmd], { cwd, env, encoding: 'utf8', maxBuffer: 256 << 20 });
+      return { status: x.status ?? 1, output: `${x.stdout || ''}${x.stderr || ''}` }; })()
+    : icesuiteIn(cwd, ['lab', 'exec', '-r', e.role, cmd], env, { timeoutMs: (e.timeout + 120) * 1000 });
+  fs.writeFileSync(path.join(out, `${e.name}.log`), r.output);
+  const ok = r.status === 0;
+  return { name: e.name, group: e.group, ok, status: r.status, seconds: Math.round((Date.now() - t0) / 1000),
+    detail: ok ? '' : mx.failDetail(r.output, r.status) };
+}
+// Wait for every device the entry holds (in name order, so two tests never hold one each); poll every 15 s,
+// say so every 5 min, give up after 2 h.
+async function holdDevices(e) {
+  const dir = path.join(STATE, 'locks');
+  const t0 = Date.now();
+  let said = 0;
+  for (;;) {
+    const held = [];
+    let busy = null;
+    for (const d of [...e.devices].sort()) {
+      const l = mx.tryLock(dir, d, `${e.name} (${ROOT})`);
+      if (!l.ok) { busy = { d, holder: l.holder }; break; }
+      held.push(l);
+    }
+    if (!busy) return () => held.forEach((l) => l.release());
+    held.forEach((l) => l.release());
+    if (Date.now() - t0 > 7200e3) return null;
+    if (Date.now() - said > 300e3) {
+      said = Date.now();
+      console.log(`matrix: ${e.name} waits for ${busy.d} (held by ${busy.holder ? busy.holder.what : 'another test'})`);
+    }
+    await new Promise((r) => setTimeout(r, 15000));
+  }
+}
+async function runList(list, { cwd, env, out, title, pre, extra = {} }) {
+  fs.mkdirSync(out, { recursive: true });
+  const started = Date.now();
+  const results = [];
+  const save = () => {
+    const s = mx.summary(results, { title, started });
+    fs.writeFileSync(path.join(out, 'summary.json'), JSON.stringify({ ...s.json, ...extra }, null, 1) + '\n');
+    fs.writeFileSync(path.join(out, 'summary.md'), s.md);
+  };
+  for (const e of list) {
+    const release = await holdDevices(e);
+    const r = release ? runEntry(e, { cwd, env, out, pre }) : { name: e.name, group: e.group, ok: false, seconds: 0, detail: `waited 2 h for ${e.devices.join(', ')}` };
+    if (release) release();
+    results.push(r);
+    console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${r.name} (${r.seconds} s)${r.ok ? '' : ': ' + r.detail}`);
+    save();
+  }
+  save();
+  return results;
+}
+
+async function matrixCmd(args) {
+  const file = path.resolve(args[0] && !args[0].startsWith('-') ? args[0] : path.join(ROOT, 'lab-matrix.json'));
+  if (!fs.existsSync(file)) die(`no ${path.basename(file)} here: a project lists its lab tests in lab-matrix.json (docs/LAB.md)`, 2);
+  let m, list;
+  try {
+    m = mx.parseMatrix(fs.readFileSync(file, 'utf8'), path.basename(file));
+    list = mx.select(m.entries, { groups: optOf(args, '--groups'), only: optOf(args, '--only'), skip: optOf(args, '--skip') });
+  } catch (e) { die(e.message, 2); }
+  if (args.includes('--list')) {
+    for (const e of m.entries) console.log(`${e.group.padEnd(10)} ${e.name.padEnd(32)} ${e.where}${e.where === 'guest' ? ':' + e.role : ''}${e.devices.length ? '  holds ' + e.devices.join(',') : ''}`);
+    return;
+  }
+  const cwd = path.dirname(file);
+  const manifest = path.join(cwd, '.icesuite.json');
+  const named = fs.existsSync(manifest) ? (JSON.parse(fs.readFileSync(manifest, 'utf8')).project || {}).name : '';
+  const project = (named || path.basename(cwd)).replace(/[^a-z0-9._-]/gi, '-').toLowerCase();
+  const out = path.resolve(optOf(args, '--out') || path.join(STATE, 'matrix', `${project}-${stampNow()}`));
+  const env = projectEnv();
+  if (!args.includes('--no-push')) {
+    for (const role of new Set(list.filter((e) => e.where === 'guest').map((e) => e.role))) {
+      const r = icesuiteIn(cwd, ['lab', 'push', role], env);
+      if (r.status !== 0) die(`lab push ${role} failed: ${r.output.trim().split('\n').pop()}`);
+    }
+  }
+  const all = m.fixtures ? [m.fixtures, ...list] : list;
+  const results = await runList(all, { cwd, env, out, title: `Lab matrix ${project}` });
+  const passed = results.filter((r) => r.ok).length;
+  console.log(`matrix: ${passed}/${results.length} pass - ${path.join(out, 'summary.md').replace(os.homedir(), '~')}`);
+  process.exit(passed === results.length ? 0 : 1);
+}
+
+// The library harness: a library's gates in a clean guest from a base image, on a commit of its repository.
+// The gate list: the project's .icesuite.json labkit.harness, or this plug-in's harness/<project>.json.
+async function harnessCmd(args) {
+  const dir = args[0] && !args[0].startsWith('-') ? path.resolve(args[0]) : die('usage: icesuite lab harness PROJECT_DIR [--ref REF] [--only GATE,…] [--keep]', 2);
+  const manifest = path.join(dir, '.icesuite.json');
+  if (!fs.existsSync(manifest)) die(`${dir} has no .icesuite.json`, 2);
+  const man = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+  const project = (man.project || {}).name || '';
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(project)) die(`${manifest}: project.name "${project}" is not a plain name`, 2);
+  const own = path.join(PKG, 'harness', `${project}.json`);
+  const prof = (man.labkit || {}).harness || (fs.existsSync(own) ? JSON.parse(fs.readFileSync(own, 'utf8')) : die(`no harness for ${project}: add labkit.harness to its .icesuite.json, or harness/${project}.json here`, 2));
+  const kind = imageKind(prof.image, 'harness: "image"');
+  const role = `harness-${project}`;
+  let m, list;
+  try {
+    m = mx.parseMatrix(JSON.stringify({ role, groups: { gates: prof.gates }, ...(prof.provision ? { fixtures: { run: prof.provision, timeout: prof.provision_timeout || 3600 } } : {}) }), `${project} harness`);
+    list = mx.select(m.entries, { only: optOf(args, '--only') });
+  } catch (e) { die(e.message, 2); }
+  const ref = optOf(args, '--ref') || 'HEAD';
+  if (!/^[A-Za-z0-9._\/-]+$/.test(ref)) die('--ref takes a branch, tag or commit', 2);
+  const sha = sh('git', ['-C', dir, 'rev-parse', '--verify', `${ref}^{commit}`]);
+  if (sha.status !== 0) die(`${ref} is not a commit in ${dir}`, 2);
+  const commit = sha.stdout.trim();
+  const vols = sh('virsh', ['-c', 'qemu:///system', 'vol-list', '--pool', process.env.LAB_POOL || 'VMDisks']).stdout.split('\n').map((l) => l.trim().split(/\s+/)[0]);
+  const vol = mx.newestImage(vols, kind) || die(`no ${kind} image in the pool: icesuite lab image build ${kind}`);
+  fs.mkdirSync(path.join(ROOT, '.lab'), { recursive: true });
+  const envFile = path.join(ROOT, '.lab', `harness-${project}.env`);
+  fs.writeFileSync(envFile, mx.harnessEnv(fs.readFileSync(path.join(PKG, 'lab.image.env'), 'utf8'), vol, prof.disk_gb));
+  const tar = path.join(ROOT, '.lab', `harness-${project}.tar.gz`);
+  if (sh('git', ['-C', dir, 'archive', '--format=tar.gz', '-o', tar, commit]).status !== 0) die(`git archive of ${commit} failed`);
+  const env = projectEnv({ LAB_ENV: envFile });
+  const L = (a, opts) => icesuiteIn(PKG, ['lab', ...a], env, opts);
+  const out = path.join(STATE, 'harness', `${project}-${stampNow()}`);
+  console.log(`harness: ${project} at ${commit.slice(0, 12)} on ${vol}, guest lab-icesuite-lab-${role}`);
+  const keep = args.includes('--keep');
+  let results = [];
+  try {
+    for (const [what, a] of [['up', ['up', role]], ['copy', ['put', tar, '/home/lab', role]],
+      ['unpack', ['exec', '-r', role, `rm -rf /home/lab/src && mkdir -p /home/lab/src && tar -xzf /home/lab/${path.basename(tar)} -C /home/lab/src`]]]) {
+      const r = L(a);
+      if (r.status !== 0) die(`harness: ${what} failed: ${r.output.trim().split('\n').slice(-3).join(' / ')}`);
+    }
+    // the image's toolchains on PATH for every gate (as images/verify.sh does)
+    const pre = 'for f in ~/.cargo/env /etc/profile.d/dotnet.sh; do [ -f "$f" ] && . "$f"; done; ';
+    const all = m.fixtures ? [m.fixtures, ...list] : list;
+    results = await runList(all, { cwd: PKG, env, out, pre, title: `Harness ${project} ${commit.slice(0, 12)}`, extra: { project, commit, image: vol } });
+  } finally {
+    if (keep) console.log(`harness: kept lab-icesuite-lab-${role} (icesuite lab destroy ${role} with LAB_ENV=${envFile.replace(os.homedir(), '~')})`);
+    else { L(['down', role]); L(['destroy', role]); }
+    fs.rmSync(tar, { force: true });
+  }
+  const passed = results.filter((r) => r.ok).length;
+  console.log(`harness: ${passed}/${results.length} pass - ${path.join(out, 'summary.md').replace(os.homedir(), '~')}`);
+  process.exit(results.length && passed === results.length ? 0 : 1);
+}
+
 // ---- qemu (the IceSuite QEMU package, layer 3) -----------------------------------------------------------
 function qemuCmd(args) {
   const sub = args[0] || 'status';
@@ -745,6 +907,8 @@ switch (cmd) {
   case 'hw': hwCmd(rest); break;
   case 'qemu': qemuCmd(rest); break;
   case 'walk': walkCmd(rest); break;
+  case 'matrix': await matrixCmd(rest); break;
+  case 'harness': await harnessCmd(rest); break;
   case undefined: case 'help': case '--help': case '-h': {
     const src = fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n');
     console.log(src.slice(1, 13).map((l) => l.replace(/^\/\/ ?/, '')).join('\n')); break;

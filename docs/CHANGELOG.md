@@ -25,3 +25,4 @@
 - Windows: `win build` installs from Microsoft's Windows 11 Enterprise evaluation ISO by default (found in the install-media pool's folder, or `--iso FILE`), with no product key; the retail ISO and the generic Pro key stay as `WIN_MEDIA=retail`.
 - Walk: the QA crawler (`walk/crawl.py`, `icesuite labkit walk`): every screen of a web interface by mouse and keyboard, screenshots, a report with findings and judged rules; IceRom's web UI (RomM 5.5) as the first target.
 - Audit: `icesuite labkit guests` reports the guest cap, paused guests, disks outside the pool and pool space.
+- Matrix and harness (3.2): `icesuite lab matrix` (a project's grouped lab tests from its `lab-matrix.json`, shared devices held by lock, `summary.json` and `summary.md`) and `icesuite lab harness` (a library's gates on a commit in a clean guest from a base image; AudioCaps' build-guest gates in `harness/audiocaps.json`); `labkit.harness` in the schema.
