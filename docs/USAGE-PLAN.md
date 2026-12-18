@@ -25,6 +25,8 @@ Project default effort (`.claude/settings.json` → `effortLevel`): medium
 | space floor | lib/space.sh | project | checking the lab drive by hand before a build |
 | win11-dev | windows/win11-dev.sh | shared | building and driving a Windows guest by hand |
 | hw | `icesuite lab hw attach/detach/list` (lib/hw.mjs, kit/hw_guest.py, kit/pad.py) | shared | IceFin's per-test EDID and pad set-up inside its own guests |
+| matrix | `icesuite lab matrix` (lib/matrix.mjs, lab-matrix.json) | shared | each project's own lab-matrix script |
+| harness | `icesuite lab harness DIR` (harness/PROJECT.json) | shared | running a library's gates in a fresh guest by hand |
 Candidates to watch: none
 
 ## Pacing (D)
@@ -56,21 +58,21 @@ One session per 5-hour window (§6.1); no back-to-back L sessions; long builds r
 - 2026-12-17 — P1 gate write-up after IceFin's run (198/198), in session 3 (under 50% context).
 - 2026-12-17 — 2.5's last two devices (Deck speakers, desk headphones): opus/medium; no slides; tool candidates none.
 - 2026-12-17 — 3.1 crawler (RomM target): opus/medium; no slides; one read-only scout for IceFin's walker; tool candidates none (the crawler is itself the tool).
+- 2026-12-17 — session 6: 3.1 app targets and pads (#21, #22), 3.2 matrix and harness: opus/medium; no slides; two haiku scouts (IceFin's launch and sign-in; AudioCaps' gates and IceFin's lab-matrix.py); new shared tools matrix and harness.
 
 ## Handoff
-17 Dec, checkpoint (session 5, at about 60% context): merged in main through #19: 2.5 done (the Deck's speakers and
-the desk's headphones), the Windows guest's build from the 90-day evaluation ISO (`win build [--iso FILE]`), and the
-P0 and P1 gates (both accepted by the owner). Phase 3 is under way: #20 adds the QA crawler (`walk/crawl.py`,
-`icesuite lab walk`), and IceRom's web UI (RomM 5.5) walks to completion by mouse and keyboard from inside the
-server guest.
+17 Dec, checkpoint (session 6, at about 60% context). Open PRs (reported to the coordinator):
+- **#21** walk app targets (sign-in steps, `--cdp` start from the app's page, menus, `jellyfin` and `icefin` targets).
+- **#22** the pad walk (stacked on #21: merge main into it once #21 lands). The shared server guest now boots the generic kernel (`server kernel`).
+- **3.2** matrix and harness (`feat/harness-matrix`): see its PR.
 
-Next, in a fresh session, each on a new branch from main:
-1. **3.1, the rest**: IceFin Player as a walk target. Run `walk/crawl.py TARGET.json --cdp PORT` in IceFin's guest
-   beside its app (Qt WebEngine with `--remote-debugging-port`), sign in through its own screen, and route rules for
-   its hash routes. Then pads: the kit's layer-2 pads (`kit/pad.py`) drive a headful Chromium's Gamepad API. Judge
-   RomM's first findings into `walk/judged.json` with the owner's or IceRom's QA session's word.
-2. **3.2**: the library harness from AudioCaps' gates; `icesuite lab matrix`.
-3. **Windows rebuild**: only when the coordinating session says the owner's evaluation ISO is in place. Then run
-   `win destroy`, `win build`, `win provision` and `win check`.
-All guests off. Lab commands need `SSH_AUTH_SOCK=`. Run the plug-in as `node bin/labkit.mjs …` from the checkout,
-or through devkit with `ICESUITE_DEVKIT=<devkit checkout>`. A PR reported ready counts as merged.
+Next:
+1. **3.1, IceFin**: walk `walk/targets/icefin.json --cdp PORT` beside IceFin Player in its guest (recipe in
+   docs/LAB.md; by IceFin's session or with the coordinator's word), mouse, keys and `--input pad` (SDL). Judge RomM's
+   and Jellyfin's findings into `walk/judged.json` with the owner's or IceRom's QA session's word.
+2. **3.3 gate**: the crawler walks IceFin Player and IceRom's web UI to completion; AudioCaps' gates through the
+   harness (build gates now; the capture-guest gates need emulated sound cards: a harness profile on the hw image
+   with the kit's layer-3 audio).
+3. **Windows rebuild**: only when the coordinating session says the owner's evaluation ISO is in place.
+All guests off. Lab commands need `SSH_AUTH_SOCK=`. Run the plug-in as `node bin/labkit.mjs …` from the checkout
+with `ICESUITE_DEVKIT=<devkit checkout>`. A PR reported ready counts as merged.
