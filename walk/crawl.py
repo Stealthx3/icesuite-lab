@@ -18,10 +18,13 @@ A walk is breadth first from the start screen. On each screen every visible cont
 kind (tag and classes) are tried up to --per-kind times. Each try starts from a fresh load of the screen, presses
 the control (a click, or Tab to it and Enter), and records what happened: a new screen (and whether Back returns),
 a dialog (and whether Escape closes it), a menu opened in place (whose items the mouse walk tries in turn), a new
-tab, or nothing. The keyboard walk also checks that focus can be
-seen on each control Tab reaches, and which controls Tab never reaches. A walk is complete when every screen it
-found has been walked within the budget. Findings: back-fails, dialog-keeps-escape, focus-invisible, tab-skips,
-js-error, http-error, required-missing. Rules in --judged mark findings already judged by a person.
+tab, or nothing. The keyboard walk also checks that focus can be seen on each control Tab reaches, and which
+controls Tab never reaches. The pad walk drives a real pad in the guest (kit/pad.py --control FIFO, a uinput family)
+into a Chromium with a window (--headful) or an app: from a fresh load
+the D-pad maps which controls focus can reach and by which presses, then each is pressed with A (the target's
+"pad.activate") and left with B ("pad.back"). A walk is complete when every screen it found has been walked within
+the budget. Findings: back-fails, dialog-keeps-escape, focus-invisible, tab-skips, pad-unseen, pad-no-response,
+pad-skips, js-error, http-error, required-missing. Rules in --judged mark findings already judged by a person.
 Exit 0 when every walk is complete, 1 when one ran out of budget or missed a required screen, 2 on bad usage.
 """
 import argparse, json, os, re, shutil, socket, subprocess, sys, tempfile, time, urllib.parse
@@ -64,6 +67,7 @@ RECT_JS = r"""(() => { const e = document.activeElement; if (!e || e === documen
 DIALOG_JS = r"""(() => [...document.querySelectorAll('[role=dialog],[role=alertdialog],dialog[open],[aria-modal="true"]')]
   .filter((e) => { const r = e.getBoundingClientRect(); return r.width > 1 && r.height > 1 && getComputedStyle(e).visibility !== 'hidden'; }).length)()"""
 KEYS = {"Tab": 9, "Enter": 13, "Escape": 27}
+DIRS = ("down", "right", "up", "left")
 DEFAULT_DANGER = (r"\b(delete|remove|log ?out|sign ?out|reset|erase|wipe|uninstall|shut ?down|restart|reboot|purge|"
                   r"clear|empty|scan|save|apply|upload|import|update|install|disable|revoke|"
                   r"favou?rites?|like|unlike|rate|rating|add to|mark as|hide|unhide|set as)\b")
@@ -140,6 +144,60 @@ class Walker:
                 self.labels[k] = self.p.eval("(() => { const e = document.activeElement; return (e.getAttribute('aria-label') || "
                                              "e.innerText || e.title || '').trim().replace(/\\s+/g, ' ').slice(0, 60); })()")
         return order, seen
+
+    # ---- a pad (kit/pad.py --control FIFO) -----------------------------------------------------------------------
+    def pad(self, line, settle=None):
+        try:   # non-blocking: a FIFO with no pad reading it would hang the walk
+            fd = os.open(self.a.pad_control, os.O_WRONLY | os.O_NONBLOCK)
+        except OSError as e:
+            raise SystemExit(f"crawl: no pad reads {self.a.pad_control} ({e.strerror}): is kit/pad.py running?") from None
+        try:
+            os.write(fd, (line + "\n").encode())
+        finally:
+            os.close(fd)
+        time.sleep(0.12)
+        self.wait(float(self.t.get("pad", {}).get("settle", 0.3)) if settle is None else settle)
+
+    def pad_fresh(self, url):
+        """A fresh load, then the target's wake press (a page sees a pad only once it has been used on that page)."""
+        self.load(url)
+        if self.t.get("pad", {}).get("gamepad_api", True):
+            self.p.eval("typeof navigator.getGamepads === 'function' && navigator.getGamepads().length")   # Chromium polls once asked
+            time.sleep(0.3)
+        wake = self.t.get("pad", {}).get("wake", "dpad up")
+        if wake:
+            self.pad(wake)
+
+    def pad_map(self, url, t0, budget):
+        """Every control the D-pad reaches from a fresh load, with the presses that reach it. Focus is assumed to
+        depend only on where it is: from each control each direction is tried once."""
+        self.pad_fresh(url)
+        self.pad_seen = (not self.t.get("pad", {}).get("gamepad_api", True)   # an app that reads the pad itself (SDL)
+                         or self.p.eval("typeof navigator.getGamepads !== 'function' || [...navigator.getGamepads()].some(Boolean)"))
+        here = self.p.eval(ACTIVE_KEY_JS)
+        paths = {here: []}
+        todo = [(here, d) for d in DIRS]
+        while todo and time.time() - t0 < budget:
+            nxt = next((x for x in todo if x[0] == here), todo[0])
+            todo.remove(nxt)
+            node, d = nxt
+            if node != here:
+                self.pad_fresh(url)
+                for step in paths[node]:
+                    self.pad(f"dpad {step}")
+                here = self.p.eval(ACTIVE_KEY_JS)
+                if here != node:          # not where the presses led last time: leave that control
+                    continue
+            if self.route(self.href()) != self.route(url):   # a press left the screen: back to it
+                here = None
+                continue
+            self.pad(f"dpad {d}")
+            here = self.p.eval(ACTIVE_KEY_JS)
+            if here not in paths and self.route(self.href()) == self.route(url):
+                paths[here] = paths[node] + [d]
+                todo += [(here, x) for x in DIRS]
+        paths.pop(None, None)
+        return paths
 
     def focus_seen(self):
         """Can a person see where focus is? The focused control's pixels against the same pixels unfocused."""
@@ -242,17 +300,28 @@ class Walker:
                         time.sleep(1)
                 for d in ("Page", "Runtime", "Network"):
                     self.p.send(f"{d}.enable")
+                self.p.send("Emulation.setFocusEmulationEnabled", {"enabled": True})
         if s.get("done") and not re.search(s["done"], self.route(self.href())):
             raise SystemExit(f"crawl: signing in did not reach {s['done']} (at {self.route(self.href())})")
 
     def trial(self, how, here, c, el, pos, screens, queue, note, errors):
         """One control from a fresh load of its screen: press it, record what happened, come back."""
         sc = screens[here]
-        self.load(sc["url"])
+        if how != "pad":
+            self.load(sc["url"])
 
+        if how == "pad":
+            self.pad_fresh(sc["url"])
         dialogs = self.p.eval(DIALOG_JS)
         before = {x["key"] for x in (self.p.eval(CONTROLS_JS) or [])} if how == "mouse" else None
-        if how == "mouse":
+        if how == "pad":
+            for step in pos[c["key"]]:
+                self.pad(f"dpad {step}")
+            if self.p.eval(ACTIVE_KEY_JS) != c["key"]:
+                el["outcome"] = "gone"
+                return
+            self.pad(f"press {self.t.get('pad', {}).get('activate', 'BTN_A')}", 0)
+        elif how == "mouse":
             if not self.click(c["key"]):
                 el["outcome"] = "gone"
                 return
@@ -273,16 +342,22 @@ class Walker:
             el["outcome"], el["to"] = "navigates", to
             if to not in screens and not any(q[0] == to for q in queue):
                 queue.append((to, self.href(), f"{here} → {c['label'] or c['key']} ({how})"))
-            self.p.eval("history.back()")
-            self.wait()
+            if how == "pad":   # the pad's Back button, not the browser's
+                self.pad(f"press {self.t.get('pad', {}).get('back', 'BTN_B')}")
+            else:
+                self.p.eval("history.back()")
+                self.wait()
             el["back_ok"] = self.route(self.href()) == here
             if not el["back_ok"]:
                 note("back-fails", here, c["key"], f"{c['label']}: Back went to {self.route(self.href())}")
         elif self.p.eval(DIALOG_JS) > dialogs:
             el["outcome"] = "dialog"
             self.shot(f"{how}-{here}-{c['label'] or 'dialog'}")
-            self.key("Escape")
-            self.wait(0.5)
+            if how == "pad":
+                self.pad(f"press {self.t.get('pad', {}).get('back', 'BTN_B')}")
+            else:
+                self.key("Escape")
+                self.wait(0.5)
             el["escape_ok"] = self.p.eval(DIALOG_JS) <= dialogs
             if not el["escape_ok"]:
                 note("dialog-keeps-escape", here, c["key"], c["label"], "info")
@@ -345,6 +420,20 @@ class Walker:
                             note("http-error", screen, detail=k, severity="error")
             self.p.events.clear()
 
+        pad_cfg = self.t.get("pad", {})
+        if how == "pad" and pad_cfg.get("setup"):   # e.g. the interface's TV layout, where the D-pad moves focus
+            self.load(start)
+            self.p.eval(pad_cfg["setup"])
+            self.wait(float(pad_cfg.get("setup_wait", 5)))   # a setup may reload the page
+        try:
+            return self._walk(how, t0, budget, start, screens, queue, findings, note, errors)
+        finally:
+            if how == "pad" and pad_cfg.get("teardown"):
+                self.load(start)
+                self.p.eval(pad_cfg["teardown"])
+                self.wait(float(pad_cfg.get("setup_wait", 5)))
+
+    def _walk(self, how, t0, budget, start, screens, queue, findings, note, errors):
         while queue:
             if time.time() - t0 > budget:
                 break
@@ -359,7 +448,18 @@ class Walker:
             sc = screens[here] = {"url": self.href(), "reached_by": by, "shot": self.shot(f"{how}-{here}"),
                                   "elements": {}, "walked": False}
             controls = self.p.eval(CONTROLS_JS) or []
-            if how == "keys":
+            if how == "pad":
+                paths = self.pad_map(sc["url"], t0, budget)
+                if not self.pad_seen:
+                    note("pad-unseen", here, detail="the page's Gamepad API shows no pad: is it in a window, and can the walker read /dev/input?", severity="error")
+                elif len(paths) <= 1 and controls:
+                    note("pad-no-response", here, detail="the page sees the pad, but the D-pad moved focus nowhere", severity="error")
+                for c in controls:
+                    if c["key"] not in paths and not self.danger.search(c["label"]):
+                        note("pad-skips", here, c["key"], c["label"], "info")
+                controls = [c for c in controls if c["key"] in paths]
+                pos = paths
+            elif how == "keys":
                 order, seen = self.tab_order()
                 for k in order:
                     if seen.get(k) is False:
@@ -390,7 +490,7 @@ class Walker:
                     continue
                 tried[c["kind"]] = tried.get(c["kind"], 0) + 1
                 try:
-                    self.trial(how, here, c, el, pos if how == "keys" else None, screens, queue, note, errors)
+                    self.trial(how, here, c, el, pos if how in ("keys", "pad") else None, screens, queue, note, errors)
                 except (RuntimeError, OSError) as e:   # a hung page: note it, and the next try loads afresh
                     el["outcome"] = f"error: {e}"[:120]
                     note("page-hangs", here, c["key"], f"{c['label']}: {e}"[:200], "error")
@@ -443,7 +543,9 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--launch", help="a Chromium to start headless (default: chromium on PATH)")
     ap.add_argument("--cdp", type=int, help="the debugging port of a browser or app already running")
-    ap.add_argument("--input", default="mouse,keys")
+    ap.add_argument("--input", default="mouse,keys", help="mouse, keys, pad (pad needs --pad-control)")
+    ap.add_argument("--pad-control", help="the control FIFO of a uinput pad (kit/pad.py PROFILE --control FIFO)")
+    ap.add_argument("--headful", action="store_true", help="start Chromium with a window (a pad needs one; DISPLAY must be set)")
     ap.add_argument("--budget-min", type=float, default=20)
     ap.add_argument("--per-kind", type=int, default=3)
     ap.add_argument("--judged")
@@ -458,8 +560,10 @@ def main():
         u = urllib.parse.urlparse(target["start"])
         target["start"] = os.environ["WALK_ORIGIN"].rstrip("/") + urllib.parse.urlunparse(("", "", u.path, u.params, u.query, u.fragment))
     inputs = [x for x in a.input.split(",") if x]
-    if not set(inputs) <= {"mouse", "keys"}:
-        ap.error("--input takes mouse and keys")
+    if not set(inputs) <= {"mouse", "keys", "pad"}:
+        ap.error("--input takes mouse, keys and pad")
+    if "pad" in inputs and not a.pad_control:
+        ap.error("--input pad needs --pad-control FIFO (kit/pad.py PROFILE --control FIFO)")
     os.makedirs(a.out, exist_ok=True)
     proc, profile = None, None
     port = a.cdp
@@ -469,7 +573,7 @@ def main():
         browser = a.launch or shutil.which("chromium") or shutil.which("chromium-browser")
         if not browser:
             raise SystemExit("crawl: no Chromium (install chromium in the guest, or pass --launch PATH)")
-        proc = subprocess.Popen([browser, "--headless=new", f"--remote-debugging-port={port}", f"--user-data-dir={profile}",
+        proc = subprocess.Popen([browser, *([] if a.headful else ["--headless=new"]), f"--remote-debugging-port={port}", f"--user-data-dir={profile}",
                                  "--no-first-run", "--no-default-browser-check", f"--window-size={a.size}",
                                  "--disable-extensions", "--disable-sync", "about:blank"],
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -484,6 +588,7 @@ def main():
             raise SystemExit(f"crawl: no browser on debugging port {port}")
         for d in ("Page", "Runtime", "Network"):
             page.send(f"{d}.enable")
+        page.send("Emulation.setFocusEmulationEnabled", {"enabled": True})   # focused, as a person's window is (no window manager on Xvfb)
         w, h = (int(x) for x in a.size.split(","))
         page.send("Emulation.setDeviceMetricsOverride", {"width": w, "height": h, "deviceScaleFactor": 1, "mobile": False})
         if not re.match(r"^[a-z][a-z0-9+.-]*:", target["start"]):   # an app's own page: start from where it is

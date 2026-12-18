@@ -3,14 +3,14 @@
 // devkit 1.2.0+ forwards `icesuite lab server|image|win|guests|hw|qemu|walk …` here (package.json → icesuite.lab), and
 // `icesuite audit` runs `guests --json`. `icesuite labkit …` keeps working for devkit 1.1.0 and earlier.
 //
-//   icesuite labkit server provision|up [id…]|down [id…]|status|ports|url ID|reset [id…] [--port ID=PORT]
+//   icesuite labkit server provision|up [id…]|down [id…]|status|ports|url ID|reset [id…]|kernel [--port ID=PORT]
 //   icesuite labkit image list | build KIND | smoke KIND [VOLUME]
 //   icesuite labkit win build|up|down|check|status
 //   icesuite labkit guests [--json] [--max 3]
 //   icesuite labkit qemu build | install [DEB] | remove | check | status
 //   icesuite labkit hw list [GUEST] | attach GUEST PROFILE [--layer 1|2] | detach GUEST [PROFILE]   (--uri URI)
 //   icesuite labkit hw play GUEST SCENARIO [--speed N] [--repeat N] [--out FILE] | hw av up|down|status|destroy | hw sinks
-//   icesuite labkit walk TARGET [--input mouse,keys] [--budget-min N] [--per-kind N]   (walk/targets/TARGET.json)
+//   icesuite labkit walk TARGET [--input mouse,keys,pad] [--pad PROFILE] [--budget-min N] [--per-kind N]   (walk/targets/TARGET.json)
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -26,14 +26,14 @@ const ROOT = process.env.ICESUITE_ROOT || process.cwd();
 const STATE = path.join(process.env.XDG_STATE_HOME || path.join(os.homedir(), '.local', 'state'), 'icesuite-lab');
 const die = (msg, code = 1) => { console.error(`labkit: ${msg}`); process.exit(code); };
 
-function icesuite(args, { env = {}, capture = false } = {}) {
+function icesuite(args, { env = {}, capture = false, allowFail = false } = {}) {
   const devkit = process.env.ICESUITE_DEVKIT;
   const [cmd, pre] = devkit ? [process.execPath, [path.join(devkit, 'bin', 'icesuite.mjs')]] : ['icesuite', []];
   const r = spawnSync(cmd, [...pre, ...args], {
     cwd: ROOT, encoding: 'utf8', stdio: capture ? ['ignore', 'pipe', 'inherit'] : 'inherit',
     env: { ...process.env, ...env },   // machine.json lab.maxGuestsIgnore leaves other projects' guests out of the cap
   });
-  if (r.status !== 0) die(`icesuite ${args.join(' ')} failed (exit ${r.status})`, r.status || 1);
+  if (r.status !== 0 && !allowFail) die(`icesuite ${args.join(' ')} failed (exit ${r.status})`, r.status || 1);
   return capture ? r.stdout : '';
 }
 const lab = (args, opts = {}) => icesuite(['lab', ...args], { ...opts, env: { LAB_ENV: 'lab.server.env', ...(opts.env || {}) } });
@@ -92,6 +92,15 @@ function serverCmd(args) {
       if (!u) die(`${ids[0]} has no address yet: run icesuite labkit server up ${ids[0]}`);
       console.log(u); return;
     }
+    case 'kernel':   // Debian's generic kernel instead of the cloud one (uinput for the pad walk); one reboot
+      lab(['up', 'server']); lab(['push', 'server']);
+      lab(['exec', '-r', 'server', 'bash servers/server.sh kernel']);
+      lab(['exec', '-r', 'server', 'sudo systemctl reboot'], { allowFail: true });
+      for (let i = 0; i < 40; i++) {   // back once ssh answers again
+        spawnSync('sleep', ['5']);
+        if ((lab(['exec', '-r', 'server', 'echo up'], { allowFail: true, capture: true }) || '').trim() === 'up') break;
+      }
+      lab(['exec', '-r', 'server', 'uname -r; sudo modprobe uinput && echo "server: uinput ok"']); return;
     case 'down': case 'reset': case 'status':
       lab(['exec', '-r', 'server', `bash servers/server.sh ${sub} ${ids.join(' ')}`.trim()]); return;
     default: die(`unknown server command "${sub}"`, 2);
@@ -666,7 +675,7 @@ function hwPlay({ uri, guest, ref, speed, repeat, outOpt, V, want, running, ssh,
 // and screenshots come back to ~/.local/state/icesuite-lab/walk/<target>-<time>/.
 function walkCmd(args) {
   const name = args[0];
-  if (!name || name.startsWith('-')) die('usage: icesuite lab walk TARGET [--input mouse,keys] [--budget-min N] [--per-kind N]', 2);
+  if (!name || name.startsWith('-')) die('usage: icesuite lab walk TARGET [--input mouse,keys,pad] [--pad PROFILE] [--budget-min N] [--per-kind N]', 2);
   const file = path.join(PKG, 'walk', 'targets', `${name}.json`);
   if (!/^[a-z0-9-]+$/.test(name) || !fs.existsSync(file)) {
     die(`no walk target "${name}" (${fs.readdirSync(path.join(PKG, 'walk', 'targets')).map((f) => f.replace(/\.json$/, '')).join(', ')})`, 2);
@@ -677,16 +686,35 @@ function walkCmd(args) {
   const port = fs.existsSync(mapFile) && (JSON.parse(fs.readFileSync(mapFile, 'utf8')).ports || {})[t.server];
   if (!port) die(`${t.server} has no port yet: icesuite lab server up ${t.server}`);
   const pass = [];
-  for (const f of ['--input', '--budget-min', '--per-kind']) {
+  for (const f of ['--input', '--budget-min', '--per-kind', '--pad']) {
     const i = args.indexOf(f);
-    if (i > 0) { if (!/^[a-z0-9.,]+$/.test(args[i + 1] || '')) die(`${f} needs a value`, 2); pass.push(f, args[i + 1]); }
+    if (i > 0) { if (!/^[a-z0-9.,-]+$/.test(args[i + 1] || '')) die(`${f} needs a value`, 2); pass.push(f, args[i + 1]); }
+  }
+  // a pad walk: a uinput pad in the guest driven through its control FIFO, into a Chromium with a window on Xvfb
+  const inputs = (pass[pass.indexOf('--input') + 1] || '').split(',');
+  const padAt = pass.indexOf('--pad');
+  const padName = padAt >= 0 ? pass.splice(padAt, 2)[1] : 'xbox-series';
+  let padPre = '', padPost = '';
+  if (pass.includes('--input') && inputs.includes('pad')) {
+    const prof = path.join(PKG, 'profiles', 'input', `${padName}.json`);
+    if (!fs.existsSync(prof) || JSON.parse(fs.readFileSync(prof, 'utf8')).transport !== 'uinput') {
+      die(`--pad ${padName}: the pad walk takes a uinput pad (xbox-series, 8bitdo-pro2, steam-virtual)`, 2);
+    }
+    if (lab(['exec', '-r', 'server', 'sudo modprobe uinput 2>/dev/null; test -e /dev/uinput && echo yes || echo no'], { capture: true }).trim() !== 'yes') {
+      die('the server guest boots Debian\'s cloud kernel (no uinput): `icesuite lab server kernel` moves it to the generic kernel (one reboot; the servers come back)');
+    }
+    lab(['exec', '-r', 'server', 'command -v Xvfb >/dev/null || (sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq xvfb >/dev/null); '
+      + "echo 'SUBSYSTEM==\"input\", KERNEL==\"event*|js*\", ENV{ID_INPUT_JOYSTICK}==\"1\", MODE=\"0666\"' | sudo tee /etc/udev/rules.d/70-icesuite-lab-pads.rules >/dev/null && sudo udevadm control --reload"]);
+    padPre = `mkdir -p /home/lab/walk-pad && sudo systemctl stop icesuite-walk-pad 2>/dev/null; sudo systemd-run --quiet --collect --unit=icesuite-walk-pad python3 /home/lab/src/kit/pad.py /home/lab/src/profiles/input/${padName}.json --control /home/lab/walk-pad/ctl && sleep 2 && `
+      + '(pgrep -x Xvfb >/dev/null || (Xvfb :99 -screen 0 1280x800x24 -nolisten tcp >/dev/null 2>&1 &)) && sleep 1 && DISPLAY=:99 ';
+    padPost = ' --pad-control /home/lab/walk-pad/ctl --headful; rc=$?; sudo systemctl stop icesuite-walk-pad; pkill -x Xvfb; exit $rc';
   }
   const stamp = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15);
   const out = `/home/lab/walk-out/${name}-${stamp}`;
   const judged = fs.existsSync(path.join(PKG, 'walk', 'judged.json')) ? ['--judged', 'walk/judged.json'] : [];
   lab(['push', 'server']);
   lab(['exec', '-r', 'server', 'command -v chromium >/dev/null || (sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq chromium >/dev/null)']);
-  const cmd = `cd /home/lab/src && WALK_ORIGIN=http://127.0.0.1:${port} python3 walk/crawl.py walk/targets/${name}.json --out ${out} --creds ~/servers/creds.json ${[...judged, ...pass].join(' ')}`;
+  const cmd = `cd /home/lab/src && ${padPre}WALK_ORIGIN=http://127.0.0.1:${port} python3 walk/crawl.py walk/targets/${name}.json --out ${out} --creds ~/servers/creds.json ${[...judged, ...pass].join(' ')}${padPost}`;
   const devkit = process.env.ICESUITE_DEVKIT;
   const [bin, pre] = devkit ? [process.execPath, [path.join(devkit, 'bin', 'icesuite.mjs')]] : ['icesuite', []];
   const r = spawnSync(bin, [...pre, 'lab', 'exec', '-r', 'server', cmd], { cwd: ROOT, stdio: 'inherit', env: { ...process.env, LAB_ENV: 'lab.server.env' } });
