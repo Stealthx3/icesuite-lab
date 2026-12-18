@@ -3,7 +3,7 @@
 # the host drives it through `icesuite labkit server …`, which resolves ports first.
 # Usage: servers/server.sh provision        (Jellyfin in a container; RomM and Grimmory as pods, servers/<kind>/up.sh)
 #        servers/server.sh up RESOLVED.json [id ...]   start servers (all, or the ids given) on their resolved ports
-#        servers/server.sh down [id ...] | status | reset [id ...] | ports
+#        servers/server.sh down [id ...] | status | reset [id ...] | ports | kernel
 # RESOLVED.json is servers.json with each server's "port" replaced by its resolved port.
 # Generalized from IceFin Player's tests/icefin/servers/servers.sh (docs/ORIGINS.md).
 set -euo pipefail
@@ -56,6 +56,13 @@ PY
   # podman's -f ignores a missing pod, so test which one exists instead of chaining with ||
   down) shift; while read -r id n _; do if podman pod exists "$n"; then podman pod stop -t 10 "$n" >/dev/null; elif podman container exists "$n"; then podman stop -t 10 "$n" >/dev/null; fi; echo "server: $id stopped"; done < <(rows "$here/servers.json" "$@") ;;
   reset) shift; while read -r id n _; do if podman pod exists "$n"; then podman pod rm -f "$n" >/dev/null; elif podman container exists "$n"; then podman rm -f "$n" >/dev/null; fi; podman unshare rm -rf "$J/$n"; echo "server: $id reset"; done < <(rows "$here/servers.json" "$@") ;;
+  kernel)   # Debian's generic kernel as the only one (uinput, joydev for the pad walk), as images/hw.sh does
+    sudo DEBIAN_FRONTEND=noninteractive apt-get update -qq
+    sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq linux-image-amd64 >/dev/null
+    mapfile -t cloud < <(dpkg-query -W -f '${Package}\n' 'linux-image-*cloud*' 2>/dev/null || true)
+    if [ "${#cloud[@]}" -gt 0 ]; then sudo DEBIAN_FRONTEND=noninteractive apt-get purge -y -qq "${cloud[@]}" >/dev/null; fi
+    sudo update-grub >/dev/null 2>&1
+    echo "server: the generic kernel runs from the next boot" ;;
   status) podman ps -a --format '{{.Names}} {{.Image}} {{.Status}} {{.Ports}}' ;;
   ports) ss -Hltn ;;
   *) sed -n '2,7p' "$0"; exit 2 ;;

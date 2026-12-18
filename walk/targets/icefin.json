@@ -1,6 +1,6 @@
 {
  "name": "icefin",
- "description": "IceFin Player's TV interface (Qt WebEngine), walked in IceFin's guest beside the running app: icefin-player --tv --remote-debugging-port=PORT, then crawl.py walk/targets/icefin.json --cdp PORT with WALK_SERVER (a Jellyfin URL) and --creds (that server's generated credentials). Its connect screen takes the server; it signs in by script through window.ApiClient and routes by hash",
+ "description": "IceFin Player's TV interface (Qt WebEngine), walked in IceFin's guest beside the running app: icefin-player --tv --remote-debugging-port=PORT, then crawl.py walk/targets/icefin.json --cdp PORT with WALK_SERVER (a Jellyfin URL) and --creds (that server's generated credentials). Its connect screen takes the server; it signs in by script through window.ApiClient and routes by hash. Its pad walk (--input pad --pad-control FIFO beside kit/pad.py) reaches the app through SDL, not the Gamepad API",
  "creds": "jf12",
  "start": "#/home",
  "signin": {
@@ -20,5 +20,6 @@
  },
  "routes": [["^[^#]*#", "#"]],
  "required": ["#/home", "#/(movies|tv|music|list|livetv|books|photos|musicvideos|homevideos)", "#/details", "#/search", "#/mypreferencesmenu", "#/video"],
+ "pad": {"gamepad_api": false, "wake": ""},
  "danger_extra": "\\b(forget|disconnect|mark (as )?(un)?played|mark (as )?(un)?watched|dislike|cancel|record|rename|edit (metadata|images|subtitles)|identify|refresh metadata|switch user|change server|select server|add server|quick connect|password|pin|download|sync|dashboard)\\b"
 }
