@@ -17,7 +17,8 @@ and hash on another origin. A start with no scheme (#/home) is taken from the pa
 A walk is breadth first from the start screen. On each screen every visible control is found; controls of one
 kind (tag and classes) are tried up to --per-kind times. Each try starts from a fresh load of the screen, presses
 the control (a click, or Tab to it and Enter), and records what happened: a new screen (and whether Back returns),
-a dialog (and whether Escape closes it), a new tab, or nothing. The keyboard walk also checks that focus can be
+a dialog (and whether Escape closes it), a menu opened in place (whose items the mouse walk tries in turn), a new
+tab, or nothing. The keyboard walk also checks that focus can be
 seen on each control Tab reaches, and which controls Tab never reaches. A walk is complete when every screen it
 found has been walked within the budget. Findings: back-fails, dialog-keeps-escape, focus-invisible, tab-skips,
 js-error, http-error, required-missing. Rules in --judged mark findings already judged by a person.
@@ -250,6 +251,7 @@ class Walker:
         self.load(sc["url"])
 
         dialogs = self.p.eval(DIALOG_JS)
+        before = {x["key"] for x in (self.p.eval(CONTROLS_JS) or [])} if how == "mouse" else None
         if how == "mouse":
             if not self.click(c["key"]):
                 el["outcome"] = "gone"
@@ -286,6 +288,30 @@ class Walker:
                 note("dialog-keeps-escape", here, c["key"], c["label"], "info")
         else:
             el["outcome"] = "stays"
+            if how == "mouse" and before is not None:   # a menu or popover opened in place: try what it shows
+                self.menu(here, c, el, before, screens, queue, note, errors)
+
+    def menu(self, here, c, el, before, screens, queue, note, errors, limit=8):
+        """The controls a press showed without leaving the screen (a popover menu): each from a fresh load and
+        the same press, so routes behind a menu (a user menu's preferences) are found."""
+        new = [x for x in (self.p.eval(CONTROLS_JS) or []) if x["key"] not in before and not self.danger.search(x["label"])
+               and not x["download"] and x["target"] != "_blank"
+               and (not x["href"] or x["href"].startswith(self.origin) or x["href"].startswith("javascript:"))]
+        if not new:
+            return
+        el["outcome"], el["opened"] = "opens", [x["label"] for x in new[:limit]]
+        for x in new[:limit]:
+            self.load(screens[here]["url"])
+            if not self.click(c["key"]):
+                return
+            self.wait()
+            if not self.click(x["key"]):
+                continue
+            self.wait()
+            errors(here)
+            to = self.route(self.href())
+            if to != here and to not in screens and not any(q[0] == to for q in queue):
+                queue.append((to, self.href(), f"{here} → {c['label'] or c['key']} → {x['label'] or x['key']} (mouse)"))
 
     # ---- a walk -------------------------------------------------------------------------------------------------
     def walk(self, how):
@@ -391,7 +417,7 @@ def markdown(rep):
     lines = [f"# Walk: {rep['target']}", "", f"Start {rep['start']}, {rep['when']}.", ""]
     lines += ["| Input | Complete | Screens | Controls tried | Findings (not judged) | Time |", "| --- | --- | --- | --- | --- | --- |"]
     for w in rep["walks"]:
-        tried = sum(1 for s in w["screens"].values() for e in s["elements"].values() if e.get("outcome") in ("navigates", "dialog", "stays"))
+        tried = sum(1 for s in w["screens"].values() for e in s["elements"].values() if e.get("outcome") in ("navigates", "dialog", "stays", "opens"))
         open_ = [f for f in w["findings"] if "judged" not in f]
         lines.append(f"| {w['input']} | {'yes' if w['complete'] else 'no (budget)'} | {len(w['screens'])} | {tried} | "
                      f"{len(open_)} ({len(w['findings'])}) | {w['seconds']} s |")
