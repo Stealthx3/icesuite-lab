@@ -18,13 +18,13 @@ A walk is breadth first from the start screen. On each screen every visible cont
 kind (tag and classes) are tried up to --per-kind times. Each try starts from a fresh load of the screen, presses
 the control (a click, or Tab to it and Enter), and records what happened: a new screen (and whether Back returns),
 a dialog (and whether Escape closes it), a menu opened in place (whose items the mouse walk tries in turn), a new
-tab, or nothing. The keyboard walk also checks that focus can be
-seen on each control Tab reaches, and which controls Tab never reaches. The pad walk drives a real pad in the guest
-(kit/pad.py --control FIFO, a uinput family) into a Chromium with a window (--headful) or an app: from a fresh load
+tab, or nothing. The keyboard walk also checks that focus can be seen on each control Tab reaches, and which
+controls Tab never reaches. The pad walk drives a real pad in the guest (kit/pad.py --control FIFO, a uinput family)
+into a Chromium with a window (--headful) or an app: from a fresh load
 the D-pad maps which controls focus can reach and by which presses, then each is pressed with A (the target's
 "pad.activate") and left with B ("pad.back"). A walk is complete when every screen it found has been walked within
-the budget. Findings: back-fails, dialog-keeps-escape, focus-invisible, tab-skips, pad-no-response, pad-skips,
-js-error, http-error, required-missing. Rules in --judged mark findings already judged by a person.
+the budget. Findings: back-fails, dialog-keeps-escape, focus-invisible, tab-skips, pad-unseen, pad-no-response,
+pad-skips, js-error, http-error, required-missing. Rules in --judged mark findings already judged by a person.
 Exit 0 when every walk is complete, 1 when one ran out of budget or missed a required screen, 2 on bad usage.
 """
 import argparse, json, os, re, shutil, socket, subprocess, sys, tempfile, time, urllib.parse
@@ -147,15 +147,23 @@ class Walker:
 
     # ---- a pad (kit/pad.py --control FIFO) -----------------------------------------------------------------------
     def pad(self, line, settle=None):
-        with open(self.a.pad_control, "w") as f:
-            f.write(line + "\n")
+        try:   # non-blocking: a FIFO with no pad reading it would hang the walk
+            fd = os.open(self.a.pad_control, os.O_WRONLY | os.O_NONBLOCK)
+        except OSError as e:
+            raise SystemExit(f"crawl: no pad reads {self.a.pad_control} ({e.strerror}): is kit/pad.py running?") from None
+        try:
+            os.write(fd, (line + "\n").encode())
+        finally:
+            os.close(fd)
         time.sleep(0.12)
         self.wait(float(self.t.get("pad", {}).get("settle", 0.3)) if settle is None else settle)
 
     def pad_fresh(self, url):
         """A fresh load, then the target's wake press (a page sees a pad only once it has been used on that page)."""
         self.load(url)
-        wake = self.t.get("pad", {}).get("wake", "press BTN_THUMBL")
+        self.p.eval("typeof navigator.getGamepads === 'function' && navigator.getGamepads().length")   # Chromium polls once asked
+        time.sleep(0.3)
+        wake = self.t.get("pad", {}).get("wake", "dpad up")
         if wake:
             self.pad(wake)
 
@@ -163,6 +171,7 @@ class Walker:
         """Every control the D-pad reaches from a fresh load, with the presses that reach it. Focus is assumed to
         depend only on where it is: from each control each direction is tried once."""
         self.pad_fresh(url)
+        self.pad_seen = self.p.eval("typeof navigator.getGamepads !== 'function' || [...navigator.getGamepads()].some(Boolean)")
         here = self.p.eval(ACTIVE_KEY_JS)
         paths = {here: []}
         todo = [(here, d) for d in DIRS]
@@ -289,6 +298,7 @@ class Walker:
                         time.sleep(1)
                 for d in ("Page", "Runtime", "Network"):
                     self.p.send(f"{d}.enable")
+                self.p.send("Emulation.setFocusEmulationEnabled", {"enabled": True})
         if s.get("done") and not re.search(s["done"], self.route(self.href())):
             raise SystemExit(f"crawl: signing in did not reach {s['done']} (at {self.route(self.href())})")
 
@@ -408,6 +418,20 @@ class Walker:
                             note("http-error", screen, detail=k, severity="error")
             self.p.events.clear()
 
+        pad_cfg = self.t.get("pad", {})
+        if how == "pad" and pad_cfg.get("setup"):   # e.g. the interface's TV layout, where the D-pad moves focus
+            self.load(start)
+            self.p.eval(pad_cfg["setup"])
+            self.wait(float(pad_cfg.get("setup_wait", 5)))   # a setup may reload the page
+        try:
+            return self._walk(how, t0, budget, start, screens, queue, findings, note, errors)
+        finally:
+            if how == "pad" and pad_cfg.get("teardown"):
+                self.load(start)
+                self.p.eval(pad_cfg["teardown"])
+                self.wait(float(pad_cfg.get("setup_wait", 5)))
+
+    def _walk(self, how, t0, budget, start, screens, queue, findings, note, errors):
         while queue:
             if time.time() - t0 > budget:
                 break
@@ -424,8 +448,10 @@ class Walker:
             controls = self.p.eval(CONTROLS_JS) or []
             if how == "pad":
                 paths = self.pad_map(sc["url"], t0, budget)
-                if len(paths) <= 1 and controls:
-                    note("pad-no-response", here, detail="the D-pad moved focus nowhere", severity="error")
+                if not self.pad_seen:
+                    note("pad-unseen", here, detail="the page's Gamepad API shows no pad: is it in a window, and can the walker read /dev/input?", severity="error")
+                elif len(paths) <= 1 and controls:
+                    note("pad-no-response", here, detail="the page sees the pad, but the D-pad moved focus nowhere", severity="error")
                 for c in controls:
                     if c["key"] not in paths and not self.danger.search(c["label"]):
                         note("pad-skips", here, c["key"], c["label"], "info")
@@ -560,6 +586,7 @@ def main():
             raise SystemExit(f"crawl: no browser on debugging port {port}")
         for d in ("Page", "Runtime", "Network"):
             page.send(f"{d}.enable")
+        page.send("Emulation.setFocusEmulationEnabled", {"enabled": True})   # focused, as a person's window is (no window manager on Xvfb)
         w, h = (int(x) for x in a.size.split(","))
         page.send("Emulation.setDeviceMetricsOverride", {"width": w, "height": h, "deviceScaleFactor": 1, "mobile": False})
         if not re.match(r"^[a-z][a-z0-9+.-]*:", target["start"]):   # an app's own page: start from where it is

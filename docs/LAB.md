@@ -92,8 +92,11 @@ form that always works, from this checkout, is `node bin/labkit.mjs <command>` (
   in the server guest (`kit/pad.py PROFILE --control FIFO`, a uinput family, under a systemd unit) into Chromium
   with a window on Xvfb. A udev rule gives joystick nodes to the walker. From a fresh load of each screen the D-pad
   maps which controls focus reaches and by which presses; each is pressed with A and left with B (the target's
-  `pad` block: `activate`, `back`, `wake`, `settle`). Findings: `pad-no-response` (the D-pad moved nothing),
-  `pad-skips`. The server guest needs Debian's generic kernel for uinput: `icesuite lab server kernel` moves it
+  `pad` block: `activate`, `back`, `wake`, `settle`, and `setup`/`teardown` scripts around the pad walk). Findings:
+  `pad-unseen` (the page's Gamepad API shows no pad), `pad-no-response` (it does, but the D-pad moved nothing),
+  `pad-skips`. Tested 17 Dec: the page sees the pad's connect, D-pad and A as the standard mapping; Jellyfin's web
+  UI (desktop or TV layout) and RomM 5.5's console don't move focus by pad there (`pad-no-response`). IceFin
+  Player reads the pad through SDL, not the Gamepad API: its pad walk runs beside the app in its guest. The server guest needs Debian's generic kernel for uinput: `icesuite lab server kernel` moves it
   there once (one reboot; the servers come back on their own). uhid pads (DualSense, Switch Pro) take no presses
   yet.
 - Kit, layer 3 package: `icesuite labkit qemu build` (the package, in a clean short-lived guest), `qemu install` and

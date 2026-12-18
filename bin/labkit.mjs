@@ -93,6 +93,7 @@ function serverCmd(args) {
       console.log(u); return;
     }
     case 'kernel':   // Debian's generic kernel instead of the cloud one (uinput for the pad walk); one reboot
+      lab(['up', 'server']); lab(['push', 'server']);
       lab(['exec', '-r', 'server', 'bash servers/server.sh kernel']);
       lab(['exec', '-r', 'server', 'sudo systemctl reboot'], { allowFail: true });
       for (let i = 0; i < 40; i++) {   // back once ssh answers again
