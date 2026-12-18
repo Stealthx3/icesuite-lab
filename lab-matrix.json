@@ -1,0 +1,10 @@
+{
+ "_comment": "icesuite-lab's own lab tests for `icesuite lab matrix` (docs/LAB.md, Matrix): the checks CI runs, on this host",
+ "groups": {
+  "unit": [
+   {"name": "node-tests", "run": "npm test --silent", "where": "host", "timeout": 300},
+   {"name": "walk-tests", "run": "python3 -m unittest discover -s walk", "where": "host", "timeout": 300},
+   {"name": "kit-check", "run": "python3 kit/check.py", "where": "host", "timeout": 300}
+  ]
+ }
+}

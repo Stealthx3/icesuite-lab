@@ -71,6 +71,21 @@ form that always works, from this checkout, is `node bin/labkit.mjs <command>` (
   (`av/boot.json`), so it is there from the next `hw av down` and `hw av up` (HDA codecs don't hot-plug), and
   `hw detach lab-icesuite-lab-av deck-speakers` takes it off again. Each is checked by its ALSA card names and a
   second of stereo PCM. The HDMI sink's card stays card 0. The Deck and desk scenarios play in full there.
+- Matrix: `icesuite lab matrix [FILE] [--groups G,…] [--only N,…] [--skip N,…] [--list] [--out DIR] [--no-push]` runs a
+  project's grouped lab tests from its `lab-matrix.json` (in the project folder): each entry's `run` in the
+  project's guest (`where: guest`, by `role`, after one `lab push`) or on the host (`where: host`), under its
+  `timeout`, with its `env`. An entry's `devices` (the av guest, a server, a pad) are held while it runs: another
+  test holding one waits its turn (lock folders under `~/.local/state/icesuite-lab/locks/`, a dead holder's taken
+  over; it says so every 5 min and gives up after 2 h). A log per test, `summary.json` and `summary.md` go to
+  `~/.local/state/icesuite-lab/matrix/<project>-<time>/`; the last line is `matrix: P/T pass - …`; exit 0 when all
+  pass. A `fixtures` entry runs first. This repository's own: `lab-matrix.json` (the checks CI runs).
+- Harness: `icesuite lab harness PROJECT_DIR [--ref REF] [--only GATE,…] [--keep]` runs a library's gates in a clean
+  guest: the newest volume of the profile's image (`icesuite-img-<kind>-*` in the pool), the commit's files from
+  `git archive` (nothing uncommitted), the profile's `provision`, then each gate; the guest
+  (`lab-icesuite-lab-harness-<project>`) is destroyed after unless `--keep`. The profile is the project's
+  `.icesuite.json` `labkit.harness` (schema in `schemas/labkit.schema.json`) or this repository's
+  `harness/<project>.json`: `harness/audiocaps.json` has AudioCaps' build-guest gates. Logs and the summary go to
+  `~/.local/state/icesuite-lab/harness/<project>-<time>/`.
 - Walk (the QA crawler): `icesuite labkit walk TARGET [--input mouse,keys] [--budget-min N] [--per-kind N]` walks
   `walk/targets/TARGET.json` from inside the server guest (the server on its loopback, the setup's generated
   credentials read there, headless Chromium installed in the guest on first use) and brings back
