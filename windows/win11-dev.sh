@@ -60,9 +60,9 @@ pick_iso() { # pick_iso [FILE]
   fi
   [ -r "$ISO" ] || die "can't read $ISO"
   if [[ "$(basename "$ISO")" =~ $WIN_EVAL_ISO_PATTERN ]]; then   # one image, no key: the 90-day evaluation
-    MEDIA=eval; IMAGE_KEY=/IMAGE/INDEX; IMAGE_VALUE=1; PRODUCT_KEY=""
+    MEDIA="eval"; IMAGE_KEY=/IMAGE/INDEX; IMAGE_VALUE=1; PRODUCT_KEY=""
   else                                                           # Pro with the generic key: installs, never activates
-    MEDIA=retail; IMAGE_KEY=/IMAGE/NAME; IMAGE_VALUE="$WIN_RETAIL_EDITION"
+    MEDIA="retail"; IMAGE_KEY=/IMAGE/NAME; IMAGE_VALUE="$WIN_RETAIL_EDITION"
     PRODUCT_KEY="        <ProductKey><Key>VK7JG-NPHTM-C97JM-9MPGT-3V66T</Key><WillShowUI>OnError</WillShowUI></ProductKey>"
   fi
 }
