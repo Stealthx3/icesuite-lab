@@ -22,4 +22,5 @@
 - Kit: an IR remote profile (RC-6 MCE) through rc-loopback at layer 2 (`press` events and `key` expectations in scenarios) and a 4K HDR TV profile (HDMI 2.0); the living room in full.
 - P1 gate: passed through `icesuite lab hw` (198/198 Virtual AV rows with IceFin Player, 47/47 sinks), waiting for the owner. `hw av`: QEMU's stderr kept, earlier captures moved aside, audio/video groups and HDA power-save off for new guests; the lab's ssh uses only the lab key.
 - Kit: the Deck's speakers (an analog HDA codec, on the av guest's command line) and the desk's USB headphones (UAC1, hot-plugged over QMP), checked by ALSA card names; stock USB keyboard and mouse over QMP on the av guest; the Deck and desk scenarios in full.
+- Windows: `win build` installs from Microsoft's Windows 11 Enterprise evaluation ISO by default (found in the install-media pool's folder, or `--iso FILE`), with no product key; the retail ISO and the generic Pro key stay as `WIN_MEDIA=retail`.
 - Audit: `icesuite labkit guests` reports the guest cap, paused guests, disks outside the pool and pool space.

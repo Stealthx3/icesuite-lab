@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # win11-dev.sh — the IceSuite Windows 11 development guest (WS1), driven from the Linux host.
-# Usage: windows/win11-dev.sh build      create the guest and install Windows unattended (about 30-60 min)
+# Usage: windows/win11-dev.sh build [--iso FILE]   create the guest and install Windows unattended (30-60 min);
+#                                       FILE: the install ISO, in the install-media pool's folder (default: the
+#                                       newest evaluation ISO there; WIN_MEDIA in win11-dev.env)
 #        windows/win11-dev.sh finish     resume a build's wait: first logon done, answer-file disc removed
 #        windows/win11-dev.sh provision  install the toolchains over SSH (windows/provision.ps1)
 #        windows/win11-dev.sh check      WS1 gate: each toolchain builds a hello-world (windows/check.ps1)
@@ -42,11 +44,35 @@ wait_for() { # wait_for SECONDS DESCRIPTION COMMAND...
   until "$@" >/dev/null 2>&1; do (( SECONDS < end )) || die "timed out waiting for $what"; sleep 15; done
 }
 
+# The install ISO, as a path in the install-media pool's folder (read straight from the folder, so a file the
+# owner just put there needs no pool refresh). Sets ISO, IMAGE_KEY/IMAGE_VALUE and PRODUCT_KEY for the answer file.
+pick_iso() { # pick_iso [FILE]
+  local dir; dir="$(V pool-dumpxml "$WIN_ISO_POOL" 2>/dev/null | sed -n 's|.*<path>\(.*\)</path>.*|\1|p' | head -1)"
+  [ -n "$dir" ] || die "no install-media pool $WIN_ISO_POOL"
+  if [ -n "${1:-}" ]; then
+    ISO="$dir/$(basename "$1")"
+    [ "${1#/}" = "$1" ] || [ "$(realpath "$1")" = "$(realpath "$ISO")" ] || die "put the ISO in the $WIN_ISO_POOL pool's folder ($dir), then build --iso $(basename "$1")"
+  elif [ "$WIN_MEDIA" = eval ]; then
+    ISO="$(find "$dir" -maxdepth 1 -type f -name '*.iso' 2>/dev/null | grep -E "$WIN_EVAL_ISO_PATTERN" | sort | tail -1 || true)"
+    [ -n "$ISO" ] || die "no Windows 11 Enterprise evaluation ISO in $dir: download it from Microsoft's Evaluation Center into that folder (docs/LAB.md), or build --iso FILE"
+  else
+    ISO="$dir/$WIN_RETAIL_ISO"
+  fi
+  [ -r "$ISO" ] || die "can't read $ISO"
+  if [[ "$(basename "$ISO")" =~ $WIN_EVAL_ISO_PATTERN ]]; then   # one image, no key: the 90-day evaluation
+    MEDIA="eval"; IMAGE_KEY=/IMAGE/INDEX; IMAGE_VALUE=1; PRODUCT_KEY=""
+  else                                                           # Pro with the generic key: installs, never activates
+    MEDIA="retail"; IMAGE_KEY=/IMAGE/NAME; IMAGE_VALUE="$WIN_RETAIL_EDITION"
+    PRODUCT_KEY="        <ProductKey><Key>VK7JG-NPHTM-C97JM-9MPGT-3V66T</Key><WillShowUI>OnError</WillShowUI></ProductKey>"
+  fi
+}
+
 cmd_build() {
   exists && die "$WIN_GUEST exists; 'destroy' it first to rebuild"
   command -v xorriso >/dev/null || die "xorriso not installed"
   [ -f "$KEY" ] || die "no SSH public key at $KEY"
-  V vol-info --pool "$WIN_ISO_POOL" "$WIN_ISO" >/dev/null || die "install ISO $WIN_ISO not in pool $WIN_ISO_POOL"
+  [ "${1:-}" = --iso ] && { [ -n "${2:-}" ] || die "usage: build [--iso FILE]"; }
+  pick_iso "${2:-}"
   V vol-info --pool "$WIN_ISO_POOL" "$WIN_VIRTIO_ISO" >/dev/null || die "virtio ISO $WIN_VIRTIO_ISO not in pool $WIN_ISO_POOL"
   check_cap; check_space
   mkdir -p "$STATE"; chmod 700 "$STATE"
@@ -54,7 +80,7 @@ cmd_build() {
   [ -s "$STATE/password" ] || (umask 077; head -c 512 /dev/urandom | LC_ALL=C tr -dc 'A-Za-z0-9' | cut -c1-24 > "$STATE/password")
   [ "$(tr -d '\n' < "$STATE/password" | wc -c)" -eq 24 ] || die "could not generate a 24-character password" 
   local tmp; tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' RETURN
-  sed -e "s|@@EDITION@@|$WIN_EDITION|; s|@@HOSTNAME@@|$WIN_HOSTNAME|; s|@@USER@@|$WIN_USER|g; s|@@PASSWORD@@|$(cat "$STATE/password")|g" \
+  sed -e "s|@@IMAGE_KEY@@|$IMAGE_KEY|; s|@@IMAGE_VALUE@@|$IMAGE_VALUE|; s|@@PRODUCT_KEY@@|$PRODUCT_KEY|; s|@@HOSTNAME@@|$WIN_HOSTNAME|; s|@@USER@@|$WIN_USER|g; s|@@PASSWORD@@|$(cat "$STATE/password")|g" \
     "$ROOT/windows/autounattend.xml.in" > "$tmp/autounattend.xml"
   cp "$ROOT/windows/firstlogon.ps1" "$tmp/firstlogon.ps1"; cp "$KEY" "$tmp/host_key.pub"
   xorriso -as mkisofs -quiet -J -r -V UNATTEND -o "$tmp/unattend.iso" "$tmp/autounattend.xml" "$tmp/firstlogon.ps1" "$tmp/host_key.pub"
@@ -63,13 +89,14 @@ cmd_build() {
   V vol-create-as "$WIN_POOL" "$uvol" "$(stat -c %s "$tmp/unattend.iso")" --format raw >/dev/null
   V vol-upload --pool "$WIN_POOL" "$uvol" "$tmp/unattend.iso"
   V vol-create-as "$WIN_POOL" "$WIN_GUEST.qcow2" "${WIN_DISK_GB}G" --format qcow2 >/dev/null
-  say "installing $WIN_EDITION unattended into $WIN_GUEST (watch it in Virtual Machine Manager)"
+  say "installing Windows 11 ($MEDIA: $(basename "$ISO")) unattended into $WIN_GUEST (watch it in Virtual Machine Manager)"
+  [ "$MEDIA" = eval ] && say "the evaluation runs 90 days: rebuild (destroy, build, provision) before it expires"
   virt-install --connect "$WIN_URI" --name "$WIN_GUEST" --osinfo win11 \
     --vcpus "$WIN_VCPUS" --memory "$WIN_RAM_MB" --cpu host-passthrough \
     --boot uefi,firmware.feature0.name=secure-boot,firmware.feature0.enabled=yes,firmware.feature1.name=enrolled-keys,firmware.feature1.enabled=yes \
     --tpm emulator,model=tpm-crb,version=2.0 \
     --disk "vol=$WIN_POOL/$WIN_GUEST.qcow2,bus=virtio,discard=unmap" \
-    --disk "vol=$WIN_ISO_POOL/$WIN_ISO,device=cdrom,bus=sata,readonly=on" \
+    --disk "path=$ISO,device=cdrom,bus=sata,readonly=on" \
     --disk "vol=$WIN_ISO_POOL/$WIN_VIRTIO_ISO,device=cdrom,bus=sata,readonly=on" \
     --disk "vol=$WIN_POOL/$uvol,device=cdrom,bus=sata,readonly=on" \
     --network "network=$WIN_NET,model=virtio" --graphics spice,listen=none --video qxl \
@@ -129,7 +156,7 @@ cmd_destroy() {
 
 c="${1:-status}"; shift || true
 case "$c" in
-  build) cmd_build ;;
+  build) cmd_build "$@" ;;
   finish) cmd_finish ;;
   provision) cmd_provision ;;
   check) cmd_check ;;
@@ -140,5 +167,5 @@ case "$c" in
   ip) ip_of ;;
   ssh) gssh "$@" ;;
   view) exists && virt-manager --connect "$WIN_URI" --show-domain-console "$WIN_GUEST" >/dev/null 2>&1 & ;;
-  *) sed -n '2,8p' "$0"; exit 2 ;;
+  *) sed -n '2,10p' "$0"; exit 2 ;;
 esac
