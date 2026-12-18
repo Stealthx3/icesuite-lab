@@ -55,6 +55,7 @@ One session per 5-hour window (§6.1); no back-to-back L sessions; long builds r
 - 2026-12-17 — checkpoint at about 47% context, 32% weekly: handoff below; no slides this session.
 - 2026-12-17 — P1 gate write-up after IceFin's run (198/198), in session 3 (under 50% context).
 - 2026-12-17 — 2.5's last two devices (Deck speakers, desk headphones): opus/medium; no slides; tool candidates none.
+- 2026-12-17 — 3.1 crawler (RomM target): opus/medium; no slides; one read-only scout for IceFin's walker; tool candidates none (the crawler is itself the tool).
 
 ## Handoff
 17 Dec, 2.5 done: merged in main through #17 (P1 gate write-up) and the 2.5 audio PR: the Deck's speakers

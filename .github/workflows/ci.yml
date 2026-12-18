@@ -48,6 +48,8 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq edid-decode
       - name: Kit profiles (conformity check)
         run: python3 kit/check.py --edid-decode required
+      - name: Walk (crawler unit tests)
+        run: python3 -m unittest discover -s walk
       - name: shellcheck
         run: shellcheck --severity=warning images/*.sh servers/*.sh servers/jellyfin/*.sh windows/*.sh qemu/*.sh
       - name: PII scan (working tree)

@@ -20,3 +20,4 @@ the Phase 2b cleanup, through its session). Every source below is the same owner
 | `profiles/display/hdr-pq-2160p.json` | New: the lab plan's "4K HDR TV", IceFin's HDR display at 2160p | HDMI 2.0 Forum block in `kit/edid.py` |
 | `kit/eld.py`, `kit/edid_profiles.py` | IceFin Player `tests/icefin/avsim/` (51ae2c83) | Profile folders moved to `profiles/audio/hdmi/` (and `public/`); header notes |
 
+| `walk/crawl.py`, `walk/cdp.py`, `walk/targets/romm.json` | New, after IceFin Player's QA walker `tests/icefin/web/input_walk.py`, `controller_walk.py` and `cdp.py` (main, 64fdbca8): its ideas (breadth first from the start screen, a fresh load per control, Back must return, controls keyed by their tag path and grouped by kind, a danger list, findings with judged rules), not its code | Generic: no IceFin hooks; screens by URL with route rules; sign-in from a target file; keyboard walk by Tab and Enter with a focus-visibility check; a stdlib websocket client |

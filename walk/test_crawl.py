@@ -1,0 +1,46 @@
+"""Unit tests for the crawler's pure parts: routes, judged rules, the Markdown report. python3 -m unittest discover -s walk"""
+import argparse, os, sys, unittest
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import crawl  # noqa: E402
+
+TARGET = {"name": "t", "start": "http://127.0.0.1:8080/", "routes": [["/\\d+(?=/|$)", "/:id"]]}
+
+
+class Routes(unittest.TestCase):
+    def setUp(self):
+        self.w = crawl.Walker(None, TARGET, "/tmp", argparse.Namespace(per_kind=3, budget_min=1))
+
+    def test_ids_and_queries(self):
+        self.assertEqual(self.w.route("http://127.0.0.1:8080/rom/42?tab=details"), "/rom/:id")
+        self.assertEqual(self.w.route("http://127.0.0.1:8080/rom/42/ejs"), "/rom/:id/ejs")
+        self.assertEqual(self.w.route("http://127.0.0.1:8080/"), "/")
+        self.assertEqual(self.w.route("http://h/app#/item/7?x=1"), "/app#/item/:id")
+
+    def test_danger(self):
+        for label in ("Delete", "Log out", "Scan library", "Save", "Add to favorites"):
+            self.assertTrue(self.w.danger.search(label), label)
+        for label in ("Platforms", "Play", "Details"):
+            self.assertFalse(self.w.danger.search(label), label)
+
+
+class Judged(unittest.TestCase):
+    def test_first_matching_rule(self):
+        fs = [{"input": "mouse", "kind": "back-fails", "screen": "/rom/:id/ejs", "element": "a", "detail": "Home"},
+              {"input": "keys", "kind": "focus-invisible", "screen": "/", "element": "b", "detail": ""}]
+        crawl.judge(fs, [{"kind": "back-fails", "screen": "/ejs$", "why": "the emulator replaces history"}])
+        self.assertEqual(fs[0]["judged"], "the emulator replaces history")
+        self.assertNotIn("judged", fs[1])
+
+
+class Report(unittest.TestCase):
+    def test_markdown(self):
+        rep = {"target": "t", "start": "/", "when": "now", "walks": [{"input": "mouse", "complete": True, "seconds": 3,
+               "screens": {"/": {"elements": {"a": {"outcome": "navigates"}, "b": {"outcome": "sampled"}}}},
+               "findings": [{"severity": "warn", "kind": "back-fails", "screen": "/", "element": "a", "detail": "x", "judged": "ok"}]}]}
+        md = crawl.markdown(rep)
+        self.assertIn("| mouse | yes | 1 | 1 | 0 (1) | 3 s |", md)
+        self.assertIn("judged: ok", md)
+
+
+if __name__ == "__main__":
+    unittest.main()

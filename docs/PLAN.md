@@ -48,7 +48,7 @@ build now checks a 40 GB free-space floor first (`lib/space.sh`).
 - [x] **1.4** Gate: IceFin Player's Virtual AV rows and the 40 public sinks give the same results through `icesuite lab hw` as through today's tier. Passed 17 Dec (`docs/gates/P1.md`): 198/198 rows (161/161 public-sink rows) and 47/47 sinks, as today's tier; accepted by the owner 17 Dec
 
 ## Phase 3 — Walk, harness, matrix (4–10 Jan)
-- [ ] **3.1** The QA crawler generalized from IceFin Player's walker
+- [ ] **3.1** The QA crawler generalized from IceFin Player's walker. Started 17 Dec: `walk/crawl.py` and `icesuite lab walk` (mouse and keyboard, screenshots, findings, judged rules); IceRom's web UI (RomM 5.5) walks to completion by both; left: IceFin Player as a target (`--cdp` next to its app in its guest) and pads
 - [ ] **3.2** The library harness from AudioCaps' gates; `icesuite lab matrix`
 - [ ] **3.3** Gate: the crawler walks IceFin Player and IceRom's web UI to completion; AudioCaps' gates pass through the harness
 

@@ -1,0 +1,28 @@
+{
+ "name": "romm",
+ "description": "IceRom's web UI: RomM 5.5 (stock until IceRom's own build replaces it) on the shared server guest, with its generated test cartridges",
+ "server": "romm@5.5",
+ "creds": "romm55",
+ "start": "http://127.0.0.1:8080/",
+ "signin": {
+  "path": "/login",
+  "fields": {
+   "input[name=username]": "user",
+   "input[name=password]": "password"
+  },
+  "submit": "form button[type=submit]",
+  "done": "^/$"
+ },
+ "routes": [
+  [
+   "/\\d+(?=/|$)",
+   "/:id"
+  ]
+ ],
+ "required": [
+  "/",
+  "/platform/:id",
+  "/rom/:id"
+ ],
+ "danger_extra": "\\b(set status|completion|difficulty|manage collections|download|copy download link|add physical game|more actions)\\b"
+}

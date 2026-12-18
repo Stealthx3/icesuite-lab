@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // icesuite labkit — icesuite-lab's commands, as an icesuite-devkit plug-in.
-// devkit 1.2.0+ forwards `icesuite lab server|image|win|guests|hw|qemu …` here (package.json → icesuite.lab), and
+// devkit 1.2.0+ forwards `icesuite lab server|image|win|guests|hw|qemu|walk …` here (package.json → icesuite.lab), and
 // `icesuite audit` runs `guests --json`. `icesuite labkit …` keeps working for devkit 1.1.0 and earlier.
 //
 //   icesuite labkit server provision|up [id…]|down [id…]|status|ports|url ID|reset [id…] [--port ID=PORT]
@@ -10,6 +10,7 @@
 //   icesuite labkit qemu build | install [DEB] | remove | check | status
 //   icesuite labkit hw list [GUEST] | attach GUEST PROFILE [--layer 1|2] | detach GUEST [PROFILE]   (--uri URI)
 //   icesuite labkit hw play GUEST SCENARIO [--speed N] [--repeat N] [--out FILE] | hw av up|down|status|destroy | hw sinks
+//   icesuite labkit walk TARGET [--input mouse,keys] [--budget-min N] [--per-kind N]   (walk/targets/TARGET.json)
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -659,6 +660,43 @@ function hwPlay({ uri, guest, ref, speed, repeat, outOpt, V, want, running, ssh,
   process.exit(runs.every((r) => r.ok) && same ? 0 : 1);
 }
 
+// ---- walk: the QA crawler (walk/crawl.py) ---------------------------------------------------------------
+// A server's web UI is walked from inside the server guest: the server on its loopback, the setup's generated
+// credentials read there (never on the host), headless Chromium installed in the guest on first use. The report
+// and screenshots come back to ~/.local/state/icesuite-lab/walk/<target>-<time>/.
+function walkCmd(args) {
+  const name = args[0];
+  if (!name || name.startsWith('-')) die('usage: icesuite lab walk TARGET [--input mouse,keys] [--budget-min N] [--per-kind N]', 2);
+  const file = path.join(PKG, 'walk', 'targets', `${name}.json`);
+  if (!/^[a-z0-9-]+$/.test(name) || !fs.existsSync(file)) {
+    die(`no walk target "${name}" (${fs.readdirSync(path.join(PKG, 'walk', 'targets')).map((f) => f.replace(/\.json$/, '')).join(', ')})`, 2);
+  }
+  const t = JSON.parse(fs.readFileSync(file, 'utf8'));
+  if (!t.server) die(`${name} names no server: walk it with walk/crawl.py --cdp PORT next to its app (docs/LAB.md)`);
+  const mapFile = path.join(STATE, 'servers.json');
+  const port = fs.existsSync(mapFile) && (JSON.parse(fs.readFileSync(mapFile, 'utf8')).ports || {})[t.server];
+  if (!port) die(`${t.server} has no port yet: icesuite lab server up ${t.server}`);
+  const pass = [];
+  for (const f of ['--input', '--budget-min', '--per-kind']) {
+    const i = args.indexOf(f);
+    if (i > 0) { if (!/^[a-z0-9.,]+$/.test(args[i + 1] || '')) die(`${f} needs a value`, 2); pass.push(f, args[i + 1]); }
+  }
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15);
+  const out = `/home/lab/walk-out/${name}-${stamp}`;
+  const judged = fs.existsSync(path.join(PKG, 'walk', 'judged.json')) ? ['--judged', 'walk/judged.json'] : [];
+  lab(['push', 'server']);
+  lab(['exec', '-r', 'server', 'command -v chromium >/dev/null || (sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq chromium >/dev/null)']);
+  const cmd = `cd /home/lab/src && WALK_START=http://127.0.0.1:${port}/ python3 walk/crawl.py walk/targets/${name}.json --out ${out} --creds ~/servers/creds.json ${[...judged, ...pass].join(' ')}`;
+  const devkit = process.env.ICESUITE_DEVKIT;
+  const [bin, pre] = devkit ? [process.execPath, [path.join(devkit, 'bin', 'icesuite.mjs')]] : ['icesuite', []];
+  const r = spawnSync(bin, [...pre, 'lab', 'exec', '-r', 'server', cmd], { cwd: ROOT, stdio: 'inherit', env: { ...process.env, LAB_ENV: 'lab.server.env' } });
+  const dest = path.join(STATE, 'walk', `${name}-${stamp}`);
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  lab(['pull', `${out}/`, dest, 'server']);
+  console.log(`walk: ${path.join(dest, 'report.md').replace(os.homedir(), '~')}`);
+  process.exit(r.status ?? 1);
+}
+
 // ---- qemu (the IceSuite QEMU package, layer 3) -----------------------------------------------------------
 function qemuCmd(args) {
   const sub = args[0] || 'status';
@@ -706,9 +744,10 @@ switch (cmd) {
   case 'guests': guestsCmd(rest); break;
   case 'hw': hwCmd(rest); break;
   case 'qemu': qemuCmd(rest); break;
+  case 'walk': walkCmd(rest); break;
   case undefined: case 'help': case '--help': case '-h': {
     const src = fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n');
-    console.log(src.slice(1, 12).map((l) => l.replace(/^\/\/ ?/, '')).join('\n')); break;
+    console.log(src.slice(1, 13).map((l) => l.replace(/^\/\/ ?/, '')).join('\n')); break;
   }
   default: die(`unknown command "${cmd}" (try: icesuite labkit help)`, 2);
 }

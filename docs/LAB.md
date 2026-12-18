@@ -71,6 +71,12 @@ form that always works, from this checkout, is `node bin/labkit.mjs <command>` (
   (`av/boot.json`), so it is there from the next `hw av down` and `hw av up` (HDA codecs don't hot-plug), and
   `hw detach lab-icesuite-lab-av deck-speakers` takes it off again. Each is checked by its ALSA card names and a
   second of stereo PCM. The HDMI sink's card stays card 0. The Deck and desk scenarios play in full there.
+- Walk (the QA crawler): `icesuite labkit walk TARGET [--input mouse,keys] [--budget-min N] [--per-kind N]` walks
+  `walk/targets/TARGET.json` from inside the server guest (the server on its loopback, the setup's generated
+  credentials read there, headless Chromium installed in the guest on first use) and brings back
+  `report.md`, `report.json` and screenshots to `~/.local/state/icesuite-lab/walk/<target>-<time>/`. Exit 0 when
+  every walk is complete. An app with its own Chromium (IceFin Player's Qt WebEngine) is walked in its guest with
+  `python3 walk/crawl.py TARGET.json --cdp PORT --out DIR`. Findings a person has judged go in `walk/judged.json`.
 - Kit, layer 3 package: `icesuite labkit qemu build` (the package, in a clean short-lived guest), `qemu install` and
   `qemu remove` (on a host, with sudo), `qemu check`, `qemu status`. The package installs under `/opt/icesuite-qemu`,
   beside the system QEMU, never over it.
