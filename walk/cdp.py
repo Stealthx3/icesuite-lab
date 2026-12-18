@@ -73,12 +73,26 @@ class WebSocket:
 class Page:
     """One page target. send() returns the command's result; events seen meanwhile go to self.events."""
 
-    def __init__(self, port, host="127.0.0.1"):
-        targets = json.load(urllib.request.urlopen(f"http://{host}:{port}/json/list", timeout=10))
-        page = next(t for t in targets if t.get("type") == "page")
-        self.ws = WebSocket(page["webSocketDebuggerUrl"])
+    def __init__(self, port, host="127.0.0.1", match=None):
+        self.port, self.host, self.match = port, host, match
         self.ids = iter(range(1, 1 << 31))
         self.events = []
+        self.ws = None
+        self.connect()
+
+    def connect(self):
+        """(Re)attach to the first page target whose URL contains match: an app's embedded Chromium may replace
+        its page when it moves to another origin (IceFin Player's connect screen to its server's web UI)."""
+        targets = json.load(urllib.request.urlopen(f"http://{self.host}:{self.port}/json/list", timeout=10))
+        page = next((t for t in targets if t.get("type") == "page" and (not self.match or self.match in t.get("url", ""))), None)
+        if page is None:
+            raise OSError(f"no page target{' with ' + self.match if self.match else ''} on :{self.port}")
+        if self.ws:
+            try:
+                self.ws.sock.close()
+            except OSError:
+                pass
+        self.ws = WebSocket(page["webSocketDebuggerUrl"])
 
     def send(self, method, params=None, timeout=30):
         i = next(self.ids)

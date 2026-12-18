@@ -1,5 +1,5 @@
 """Unit tests for the crawler's pure parts: routes, judged rules, the Markdown report. python3 -m unittest discover -s walk"""
-import argparse, os, sys, unittest
+import argparse, json, os, sys, unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import crawl  # noqa: E402
 
@@ -21,6 +21,28 @@ class Routes(unittest.TestCase):
             self.assertTrue(self.w.danger.search(label), label)
         for label in ("Platforms", "Play", "Details"):
             self.assertFalse(self.w.danger.search(label), label)
+
+
+class SignIn(unittest.TestCase):
+    def test_short_form_is_steps(self):
+        st = crawl.Walker.steps({"path": "/login", "fields": {"#u": "user"}, "submit": "button"})
+        self.assertEqual(st, [{"load": "/login"}, {"fill": {"#u": "user"}, "submit": "button"}, {"sleep": 3.0}])
+
+    def test_steps_kept(self):
+        self.assertEqual(crawl.Walker.steps({"steps": [{"reconnect": True}]}), [{"reconnect": True}])
+
+    def test_hash_routes(self):
+        w = crawl.Walker(None, {"name": "a", "start": "qrc:/index.html#/home", "routes": [["^[^#]*#", "#"]]}, "/tmp",
+                         argparse.Namespace(per_kind=3, budget_min=1))
+        self.assertEqual(w.route("http://h:8096/web/index.html#/details?id=ab12"), "#/details")
+        self.assertEqual(w.route("qrc:/index.html#/home"), "#/home")
+
+    def test_targets_parse(self):
+        d = os.path.join(os.path.dirname(os.path.abspath(__file__)), "targets")
+        for f in os.listdir(d):
+            t = json.load(open(os.path.join(d, f)))
+            self.assertTrue(t["name"] and t["start"] and t["required"], f)
+            crawl.Walker(None, t, "/tmp", argparse.Namespace(per_kind=3, budget_min=1))
 
 
 class Judged(unittest.TestCase):
