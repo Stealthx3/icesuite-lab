@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- IceSuite Windows 11 development guest: unattended install (windows/win11-dev.sh fills @@…@@).
      UEFI/GPT, virtio storage and network drivers from the virtio-win disc, a local "lab" administrator,
-     no Microsoft account, OpenSSH Server for the host to drive it. The product key is Microsoft's public
-     generic installation key for Pro: it installs, it does not activate (unactivated by design, D-0006). -->
+     no Microsoft account, OpenSSH Server for the host to drive it. The evaluation media (the default) installs
+     its one image with no product key and runs 90 days; the retail media installs Pro with Microsoft's public
+     generic installation key, which installs but never activates (WIN_MEDIA in win11-dev.env). -->
 <unattend xmlns="urn:schemas-microsoft-com:unattend" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
   <settings pass="windowsPE">
     <component name="Microsoft-Windows-International-Core-WinPE" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
@@ -35,11 +36,11 @@
         </Disk>
       </DiskConfiguration>
       <ImageInstall><OSImage>
-        <InstallFrom><MetaData wcm:action="add"><Key>/IMAGE/NAME</Key><Value>@@EDITION@@</Value></MetaData></InstallFrom>
+        <InstallFrom><MetaData wcm:action="add"><Key>@@IMAGE_KEY@@</Key><Value>@@IMAGE_VALUE@@</Value></MetaData></InstallFrom>
         <InstallTo><DiskID>0</DiskID><PartitionID>3</PartitionID></InstallTo>
       </OSImage></ImageInstall>
       <UserData>
-        <ProductKey><Key>VK7JG-NPHTM-C97JM-9MPGT-3V66T</Key><WillShowUI>OnError</WillShowUI></ProductKey>
+@@PRODUCT_KEY@@
         <AcceptEula>true</AcceptEula>
       </UserData>
     </component>
