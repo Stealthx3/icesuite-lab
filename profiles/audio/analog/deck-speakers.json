@@ -1,0 +1,18 @@
+{
+ "description": "A handheld's built-in stereo speakers (the Deck's): an analog HDA output whose pin is a speaker, stereo PCM, no passthrough. Players must decode and downmix to stereo PCM",
+ "source": "hand-made (icesuite-lab, 17 Dec 2026): QEMU's stock hda-micro codec (speaker and microphone pins), as a handheld's internal speakers reach ALSA through an analog HDA codec",
+ "kind": "analog",
+ "codec": "hda-micro",
+ "channels": 2,
+ "alsa": {
+  "driver": "HDA-Intel",
+  "codec": "QEMU Generic",
+  "pin": "Speaker"
+ },
+ "expect": {
+  "ac3": "pcm",
+  "eac3": "pcm",
+  "dts": "pcm",
+  "truehd": "pcm"
+ }
+}

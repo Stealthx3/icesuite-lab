@@ -19,6 +19,8 @@ test('profiles: every kind found, by name or id; audio and input kinds', () => {
   assert.equal(hw.findProfile(ROOT, 'input/dualsense').kind, 'input');
   assert.equal(hw.findProfile(ROOT, 'tv-basic').kind, 'audio-hdmi');
   assert.equal(hw.findProfile(ROOT, 'uac2-dac').kind, 'audio-usb');
+  assert.equal(hw.findProfile(ROOT, 'usb-headset').kind, 'audio-usb');
+  assert.equal(hw.findProfile(ROOT, 'deck-speakers').kind, 'audio-analog');
   assert.throws(() => hw.findProfile(ROOT, 'nope'), /no profile/);
 });
 
@@ -29,6 +31,10 @@ test('layers: defaults, refusals with the reason', () => {
   assert.throws(() => hw.pickLayer('input', 1), /layer 1 is not for input/);
   assert.equal(hw.pickLayer('audio-hdmi'), 3);
   assert.throws(() => hw.pickLayer('audio-usb'), /data only/);
+  assert.throws(() => hw.pickLayer('audio-usb', null, hw.findProfile(ROOT, 'uac2-dac').data), /data only/);
+  assert.equal(hw.pickLayer('audio-usb', null, hw.findProfile(ROOT, 'usb-headset').data), 3);
+  assert.equal(hw.pickLayer('audio-analog'), 3);
+  assert.throws(() => hw.pickLayer('audio-analog', 2), /don't hot-plug/);
 });
 
 test('display size from the spec\'s native VIC', () => {

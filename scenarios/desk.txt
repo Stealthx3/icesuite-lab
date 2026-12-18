@@ -1,20 +1,27 @@
-# Desk (master plan, the kit's "Together" row): an SDR monitor, a USB keyboard and a USB mouse (stock QEMU devices,
-# hot-plugged through libvirt). The mouse is unplugged and plugged back; the monitor sleeps and wakes.
-# Not yet: the headphones (no kit profile).
+# Desk (master plan, the kit's "Together" row): an SDR monitor, a USB keyboard, a USB mouse (stock QEMU devices,
+# hot-plugged through libvirt, or through QMP on the av guest) and USB headphones (a UAC1 headset, on
+# lab-icesuite-lab-av only; skipped elsewhere). The mouse is unplugged and plugged back; the monitor sleeps and
+# wakes; the headphones are pulled out and plugged back.
 devices
   display sdr-1080p
   stock usb-keyboard
   stock usb-mouse
+  audio usb-headset
 events
   0:10 unplug usb-mouse
   0:20 plug usb-mouse
   0:25 unplug display
   0:30 plug display
+  0:35 unplug usb-headset
+  0:40 plug usb-headset
 expect
   0:00 display 1920x1080 sdr
   0:00 input usb-keyboard
   0:00 input usb-mouse
+  0:00 audio usb-headset
   0:10 no input usb-mouse
   0:20 input usb-mouse
   0:25 display none
   0:30 display 1920x1080 sdr
+  0:35 no audio usb-headset
+  0:40 audio usb-headset

@@ -68,3 +68,17 @@ test('remote: press events and key expectations', () => {
   assert.throws(() => scn.parse('devices\n  remote r\nevents\n  0:05 press r ok'), /press REMOTE KEY_NAME/);
   assert.throws(() => scn.parse('devices\n  remote r\nexpect\n  0:05 key KEY_OK'), /no press at 0:05/);
 });
+
+test('audio: analog and USB cards by their ALSA names', () => {
+  const sc = scn.parse('devices\n audio h\nevents\n 0:10 unplug h\nexpect\n 0:00 audio h\n 0:10 no audio h\n');
+  const card = { id: 'Audio', driver: 'USB-Audio', name: 'QEMU USB Audio', codecs: [], pins: [] };
+  const hda = { id: 'Intel_1', driver: 'HDA-Intel', name: 'HDA Intel', codecs: ['QEMU Generic'], pins: ['Mic', 'Speaker'] };
+  const ids = { h: { driver: 'USB-Audio', name: 'QEMU USB Audio' } };
+  const ok = scn.check(sc, [{ t: 0, state: { cards: [hda, card] } }, { t: 10, state: { cards: [hda] } }], ids);
+  assert.ok(ok.every((x) => x.ok));
+  const bad = scn.check(sc, [{ t: 0, state: { cards: [hda] } }, { t: 10, state: { cards: [hda, card] } }], ids);
+  assert.deepEqual(bad.map((x) => x.ok), [false, false]);
+  assert.match(bad[0].line, /saw HDA Intel/);
+  assert.ok(scn.cardMatches(hda, { driver: 'HDA-Intel', codec: 'QEMU Generic', pin: 'Speaker' }));
+  assert.ok(!scn.cardMatches(hda, { driver: 'HDA-Intel', pin: 'Headphone' }));
+});

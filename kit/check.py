@@ -5,7 +5,9 @@
 
 Audio (HDMI): the profile builds an ELD (kit/eld.py), the ELD parses back to the same short audio descriptors
 and speaker allocation, "expect" names the four passthrough codecs, and for public profiles it equals the rule
-in kit/edid_profiles.py (expect_for). Audio (USB): the fields a UAC device profile needs. Every profile has a
+in kit/edid_profiles.py (expect_for). Audio (USB): the fields a UAC device profile needs, and for UAC1 (QEMU's
+usb-audio) the ALSA names the guest must show. Audio (analog): a stock QEMU HDA codec, PCM only, its ALSA names.
+Every profile has a
 description and names its source; every public one is listed in its SOURCES.md.
 Display: the stored EDID equals what kit/edid.py builds from the profile's spec, every block's checksum holds,
 `edid-decode --check` passes with no warnings, and an HDR display (and only one) has the HDR static metadata block.
@@ -75,7 +77,31 @@ def check_usb(p):
             errs.append(f"missing {k}")
     if p.get("expect") and any(v != "pcm" for v in p["expect"].values()):
         errs.append("a USB DAC takes PCM only: every expect must be pcm")
+    if p.get("uac") == 1:   # presented by QEMU's usb-audio on the av guest: found there by its ALSA names
+        errs += check_alsa(p, ("driver", "name"))
+        if p.get("device") != "usb-audio":
+            errs.append("a UAC1 device is QEMU's usb-audio (device: usb-audio)")
     return errs
+
+
+ANALOG_CODECS = {"hda-output", "hda-duplex", "hda-micro"}
+
+
+def check_alsa(p, keys):
+    a = p.get("alsa")
+    if not isinstance(a, dict) or not a:
+        return ["missing alsa (the ALSA card the guest must show)"]
+    return [f"alsa is missing {k}" for k in keys if not a.get(k)] + \
+        [f"alsa has an unknown key {k}" for k in a if k not in ("driver", "name", "codec", "pin")]
+
+
+def check_analog(p):
+    errs = [f"missing {k}" for k in ("codec", "channels", "expect") if k not in p]
+    if p.get("codec") not in ANALOG_CODECS:
+        errs.append(f"codec {p.get('codec')} is not a stock QEMU HDA codec ({', '.join(sorted(ANALOG_CODECS))})")
+    if p.get("expect") and any(v != "pcm" for v in p["expect"].values()):
+        errs.append("an analog output takes PCM only: every expect must be pcm")
+    return errs + check_alsa(p, ("driver", "codec"))
 
 
 EDID_DECODE = "auto"
@@ -204,6 +230,8 @@ def main():
                     errs += check_hdmi(path, p, os.path.basename(dirpath) == "public", sources)
                 elif os.sep + "audio" + os.sep + "usb" in path:
                     errs += check_usb(p)
+                elif os.sep + "audio" + os.sep + "analog" in path:
+                    errs += check_analog(p)
                 elif os.sep + "display" + os.sep in path:
                     errs += check_display(p)
                 elif os.sep + "input" + os.sep in path:

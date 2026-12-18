@@ -7,17 +7,18 @@
   hw_guest.py status                                overrides in place and pads running
   hw_guest.py display-off|display-on [CONNECTOR]    force the connector disconnected (a TV off at the wall), or back
   hw_guest.py eld-verify PROFILE.json              the HDMI sink's ELD as the kernel reads it (/proc/asound) against an audio profile
+  hw_guest.py card-verify PROFILE.json [absent]    an analog or USB audio profile's ALSA card is there (or gone), by its `alsa` names
   hw_guest.py remote-setup PROFILE.json            an IR remote at layer 2: rc-loopback with the profile's keymap
   hw_guest.py remote-press PROFILE.json KEY        send KEY as IR (ir-ctl); print the keys the kernel decodes from it
   hw_guest.py remote-clear                         drop the keymap
-  hw_guest.py snapshot                              JSON: the display (connected, preferred mode, HDR) and the input devices
+  hw_guest.py snapshot                              JSON: the display (connected, preferred mode, HDR), the input devices, the HDMI ELD and the sound cards
   hw_guest.py need drm|uhid|uinput                  can this guest's kernel take it? (exit 1 with the reason)
 
 The EDID goes in /lib/firmware/edid/ and DRM's edid_firmware parameter names it for the connector; the card's
 driver is then unbound and bound again so it reads the EDID afresh (a debugfs override would not survive the
 driver's own re-read). It lasts until the guest reboots (re-attach after a reboot). Output is one line per fact, `ok ...` or `FAIL ...`; exit 1 on any FAIL.
 """
-import glob, json, os, select, struct, subprocess, sys, time
+import glob, json, os, re, select, struct, subprocess, sys, time
 
 
 FW = "edid/icesuite-lab.bin"           # under /lib/firmware
@@ -240,6 +241,60 @@ def remote_clear():
     return 0
 
 
+def cards():
+    """Every ALSA card: {id, driver, name, codecs, pins} from /proc/asound/cards and each card's codec#* files
+    (pins: the pins' default device types, as "Speaker", "Mic" or "Digital Out")."""
+    out = []
+    for ln in open("/proc/asound/cards").read().splitlines():
+        m = re.match(r"\s*(\d+) \[(\S+)\s*\]: (\S+) - (.*)$", ln)
+        if not m:
+            continue
+        codecs, pins = [], set()
+        for f in sorted(glob.glob(f"/proc/asound/card{m[1]}/codec#*")):
+            text = open(f).read()
+            if text.startswith("Codec: "):
+                codecs.append(text.splitlines()[0][7:].strip())
+            pins.update(re.findall(r"Pin Default 0x[0-9a-f]+: \[[^]]*\] (.+?) at ", text))
+        out.append({"id": m[2], "driver": m[3], "name": m[4].strip(), "codecs": codecs, "pins": sorted(pins)})
+    return out
+
+
+def card_matches(card, match):
+    lists = {"codec": "codecs", "pin": "pins"}
+    return all((v in card[lists[k]]) if k in lists else card.get(k) == v for k, v in match.items())
+
+
+def card_verify(path, absent=False):
+    p = json.load(open(path))
+    want = p["alsa"]
+    for _ in range(20):   # a USB card takes a moment to probe or go
+        hit = [c for c in cards() if card_matches(c, want)]
+        if bool(hit) != absent:
+            break
+        time.sleep(0.5)
+    if absent:
+        ok = not hit
+        print(f"{'ok  ' if ok else 'FAIL'} card {want}: {'gone' if ok else 'still there'}")
+    else:
+        ok = bool(hit)
+        print(f"{'ok  ' if ok else 'FAIL'} card {want}: " + (f"card {hit[0]['id']} ({hit[0]['name']}, codecs {hit[0]['codecs']})"
+                                                             if ok else f"not among {[c['name'] for c in cards()]}"))
+        if ok:   # it plays the profile's channels and refuses more (a player must downmix)
+            ch, rate = p["channels"], p.get("rates", [48000])[0]
+            plays = [aplay(hit[0]["id"], n, rate) for n in (ch, 6 if ch < 6 else 8)]
+            ok = plays == [True, False]
+            print(f"{'ok  ' if ok else 'FAIL'} card {hit[0]['id']}: {ch} channels at {rate} Hz {'play' if plays[0] else 'refused'}, "
+                  f"{6 if ch < 6 else 8} channels {'refused' if not plays[1] else 'play'}")
+    return 0 if ok else 1
+
+
+def aplay(card, channels, rate):
+    """A second of silence straight to the card's first PCM (no plug layer): True when the card takes it."""
+    r = subprocess.run(["timeout", "10", "aplay", "-q", "-D", f"hw:CARD={card},DEV=0", "-c", str(channels), "-r", str(rate),
+                        "-f", "S16_LE", "-d", "1", "/dev/zero"], capture_output=True)
+    return r.returncode == 0
+
+
 def snapshot():
     st = {"display": None, "ids": [], "inputs": []}
     conns = sorted(glob.glob("/sys/class/drm/card*-Virtual-*"))
@@ -264,6 +319,7 @@ def snapshot():
     st["ids"], st["inputs"] = sorted(ids), sorted(names)
     elds = [e for e in proc_elds() if e.get("monitor_present") == "1" and e.get("eld_valid") == "1"]
     st["audio"] = elds[0].get("monitor_name") if elds else None
+    st["cards"] = cards()
     print(json.dumps(st))
     return 0
 
@@ -335,6 +391,8 @@ def main(a):
         return display_force(a[0] == "display-on", *a[1:])
     if a[:1] == ["eld-verify"] and len(a) == 2:
         return eld_verify(a[1])
+    if a[:1] == ["card-verify"] and len(a) in (2, 3) and a[2:] in ([], ["absent"]):
+        return card_verify(a[1], len(a) == 3)
     if a[:1] == ["remote-setup"] and len(a) == 2:
         return remote_setup(a[1])
     if a[:1] == ["remote-press"] and len(a) == 3:
