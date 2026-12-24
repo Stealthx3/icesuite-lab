@@ -3,7 +3,7 @@
 // devkit 1.2.0+ forwards `icesuite lab server|image|win|guests|hw|qemu|walk …` here (package.json → icesuite.lab), and
 // `icesuite audit` runs `guests --json`. `icesuite labkit …` keeps working for devkit 1.1.0 and earlier.
 //
-//   icesuite labkit server provision|up [id…]|down [id…]|status|ports|url ID|reset [id…]|kernel [--port ID=PORT]
+//   icesuite labkit server provision|up [id…]|down [id…]|status|ports|map [--json]|url ID|creds --pipe [NAME…]|reset [id…]|kernel [--port ID=PORT]
 //   icesuite labkit image list | build KIND | smoke KIND [VOLUME]
 //   icesuite labkit win build|up|down|check|status
 //   icesuite labkit guests [--json] [--max 3]
@@ -56,7 +56,7 @@ function serverCmd(args) {
   const current = fs.existsSync(mapFile) ? JSON.parse(fs.readFileSync(mapFile, 'utf8')) : { ports: {} };
   const pins = Object.fromEntries(args.flatMap((a, i) => (args[i - 1] === '--port' ? [a.split('=')] : [])));
   const ids = args.slice(1).filter((a, i, all) => a !== '--port' && all[i - 1] !== '--port');
-  const pick = ids.length ? ids.map((r) => findServer(cfg.servers, r) || die(`no server "${r}" in servers.json`)) : cfg.servers;
+  const pick = ['creds', 'map'].includes(sub) ? [] : ids.length ? ids.map((r) => findServer(cfg.servers, r) || die(`no server "${r}" in servers.json`)) : cfg.servers;
   switch (sub) {
     case 'provision':
       spaceCheck(12, 'creating the server guest (40 GB thin disk; podman images and test media about 12 GB)');
@@ -89,6 +89,25 @@ function serverCmd(args) {
       if (!current.host) die('no address map yet: run icesuite labkit server up');
       for (const [k, p] of Object.entries(current.ports)) console.log(`${k}\t${current.host}:${p}`);
       return;
+    case 'map': {   // by server name (IceFin Player's jf12, jf1011, …): id, host and port, for a project's own servers file
+      if (!current.host) die('no address map yet: run icesuite labkit server up');
+      const by = Object.fromEntries(cfg.servers.filter((s) => current.ports[s.id]).map((s) => [s.name, { id: s.id, host: current.host, port: current.ports[s.id] }]));
+      console.log(args.includes('--json') ? JSON.stringify(by, null, 1) : Object.entries(by).map(([n, s]) => `${n}\t${s.id}\t${s.host}:${s.port}`).join('\n'));
+      return;
+    }
+    case 'creds': {   // the setup's generated credentials, into a pipe only: they go from guest to guest, never shown or kept here
+      if (!args.includes('--pipe') || process.stdout.isTTY)
+        die('server creds --pipe [NAME…] writes the generated credentials into a pipe only, e.g. | (cd PROJECT && scripts/lab.sh exec \'umask 077; mkdir -p ~/jf-shared; cat > ~/jf-shared/creds.json\')', 2);
+      const names = args.slice(1).filter((a) => a !== '--pipe');
+      if (names.some((n) => !cfg.servers.some((s) => s.name === n))) die(`server creds: names are ${cfg.servers.map((s) => s.name).join(', ')}`, 2);
+      const ip = lab(['ip', 'server'], { capture: true }).trim() || die('the server guest has no address (icesuite labkit server up)');
+      const key = (process.env.LAB_SSH_KEY || path.join(os.homedir(), '.ssh', 'id_ed25519.pub')).replace(/\.pub$/, '');
+      // straight over ssh, not lab exec: lab-run would copy the output to the guest's console log
+      const filter = `python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); n=sys.argv[2:] or list(d); json.dump({k: d[k] for k in n if k in d}, sys.stdout)' servers/creds.json ${names.join(' ')}`;
+      const r = spawnSync('ssh', ['-i', key, '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null', '-o', 'LogLevel=ERROR', '-o', 'ConnectTimeout=5',
+        `lab@${ip}`, filter], { stdio: ['ignore', 'inherit', 'inherit'] });
+      process.exit(r.status ?? 1);
+    }
     case 'url': {
       const s = findServer(cfg.servers, ids[0] || die('usage: server url ID (e.g. jellyfin@12)'));
       const u = s && current.urls && current.urls[s.id];

@@ -29,3 +29,4 @@
 - Audit: `icesuite labkit guests` reports the guest cap, paused guests, disks outside the pool and pool space.
 - Matrix and harness (3.2): `icesuite lab matrix` (a project's grouped lab tests from its `lab-matrix.json`, shared devices held by lock, `summary.json` and `summary.md`) and `icesuite lab harness` (a library's gates on a commit in a clean guest from a base image; AudioCaps' build-guest gates in `harness/audiocaps.json`); `labkit.harness` in the schema.
 - Harness: a profile's `machine` (generic kernel, sound cards, modules, packages) and `--profile`; AudioCaps' capture-guest gates in `harness/audiocaps-capture.json` (two ich9 HDA cards, USB Audio, snd-virmidi), all but the sandbox gate.
+- Servers: `server map [--json]` (servers by name with host and port) and `server creds --pipe` (the generated credentials piped into another guest, never shown on the host), with the recipe for IceFin Player's matrix against the shared server guest (2.6).

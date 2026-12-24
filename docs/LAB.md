@@ -56,7 +56,19 @@ form that always works, from this checkout, is `node bin/labkit.mjs <command>` (
 
 - Tests: `icesuite lab run 'npm test 2>&1 | tail -n 30'`
 - Image: `icesuite labkit image build rust`, then `icesuite labkit image smoke rust` (a fresh guest from the newest rust image runs its smoke check)
-- Servers: `icesuite labkit server up jellyfin@12`, then `icesuite labkit server url jellyfin@12`
+- Servers: `icesuite labkit server up jellyfin@12`, then `icesuite labkit server url jellyfin@12`. `server map
+  [--json]` lists them by name (`jf12`, `jf1011`, `romm55`, `grimmory36`: IceFin Player's names) with host and port.
+  `server creds --pipe [NAME…]` writes the setup's generated credentials (`{name: {user, password}}`, IceFin Player's
+  `creds.json` shape) into a pipe and refuses a terminal; it reads them over ssh, not `lab exec`, whose `lab-run` would
+  copy them to the guest's console log. Pipe it straight into the other guest, so nothing shows or stays on the host.
+- IceFin Player's lab matrix against the shared server guest (2.6), run by IceFin's session in its own guest:
+  1. `icesuite labkit server up jellyfin@12 jellyfin@10.11`, then `server map` (jf12 on :8096, jf1011 on :18096).
+  2. The credentials: `icesuite labkit server creds --pipe jf12 jf1011 | (cd <icefin-player checkout> && scripts/lab.sh
+     exec 'umask 077; mkdir -p ~/jf-shared; cat > ~/jf-shared/creds.json')`.
+  3. IceFin's tests take `servers.json`'s ports (jf1011 :8096, jf12 :8097) on `ICEFIN_SERVER_HOST`, so in its guest,
+     with its own Jellyfin containers stopped, forward its loopback ports to the server guest: `socat
+     TCP-LISTEN:8096,bind=127.0.0.1,fork,reuseaddr TCP:<server>:18096` and `TCP-LISTEN:8097,… TCP:<server>:8096`.
+  4. Run its matrix with `ICEFIN_JF_DIR=$HOME/jf-shared`, then stop the forwards and start its own servers again.
 - Windows: `icesuite labkit win build`, `win provision`, `win check`, `win up`, `win down`
 - Kit: `icesuite labkit hw list` (profiles and their layers), `hw attach GUEST PROFILE [--layer 1|2]`, `hw list GUEST`,
   `hw detach GUEST [PROFILE]`. What hw attached is kept in `~/.local/state/icesuite-lab/hw/<guest>.json`.
