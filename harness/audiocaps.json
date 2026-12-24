@@ -1,5 +1,5 @@
 {
- "description": "AudioCaps' build-guest gates (scripts/gate.sh: fmt, clippy, tests, cargo-deny, fuzz build, SPDX; scripts/gate-examples.sh: the consumer examples run on the fixtures) in a clean guest from the Rust image, as the P0 gate ran them by hand. The capture-guest gates (gate-alsa, gate-server, gate-rules, gate-optin, gate-sandbox, gate-watch-ctl) need emulated sound cards and stay in AudioCaps' own capture guest for now",
+ "description": "AudioCaps' build-guest gates (scripts/gate.sh: fmt, clippy, tests, cargo-deny, fuzz build, SPDX; scripts/gate-examples.sh: the consumer examples run on the fixtures) in a clean guest from the Rust image, as the P0 gate ran them by hand. The capture-guest gates (gate-alsa, gate-server, gate-rules, gate-optin, gate-sandbox, gate-watch-ctl) run from harness/audiocaps-capture.json (icesuite lab harness --profile capture), except gate-sandbox",
  "image": "rust",
  "disk_gb": 30,
  "provision": "bash scripts/provision.sh",

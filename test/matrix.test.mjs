@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import * as mx from '../lib/matrix.mjs';
@@ -66,5 +67,29 @@ test('the harness profiles parse as gate lists', () => {
     const p = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
     const m = mx.parseMatrix(JSON.stringify({ groups: { gates: p.gates }, fixtures: { run: p.provision } }), f);
     assert.ok(m.entries.length && m.fixtures, f);
+    mx.parseMachine(p.machine, p.image, f);
   }
+});
+
+test('the harness machine: sound cards, kernel and modules', () => {
+  assert.equal(mx.parseMachine(undefined, 'rust'), null);
+  const mc = mx.parseMachine({ kernel: 'generic', sound: ['ich9', 'usb'], modules: ['snd-virmidi index=10 midi_devs=2', 'snd-seq-dummy'], packages: ['v4l-utils'] }, 'rust');
+  assert.deepEqual(mc.modules, [{ name: 'snd-virmidi', options: 'index=10 midi_devs=2' }, { name: 'snd-seq-dummy', options: '' }]);
+  assert.throws(() => mx.parseMachine({ sound: ['ich9'] }, 'rust'), /need machine.kernel "generic"/);
+  assert.ok(mx.parseMachine({ sound: ['ich9'] }, 'hw'));
+  assert.throws(() => mx.parseMachine({ sound: ['sb16'] }, 'hw'), /sound models/);
+  assert.throws(() => mx.parseMachine({ modules: ['snd; rm -rf /'] }, 'hw'), /kernel modules/);
+  assert.throws(() => mx.parseMachine({ cards: [] }, 'hw'), /has no cards/);
+  const s = mx.machineScript(mc);
+  assert.match(s, /apt-get install -y -qq linux-image-amd64 v4l-utils/);
+  assert.match(s, /snd-virmidi snd-seq-dummy \| sudo tee \/etc\/modules-load.d\/icesuite-harness.conf/);
+  assert.match(s, /'options snd-virmidi index=10 midi_devs=2' \| sudo tee \/etc\/modprobe.d/);
+  const b = ['--connect', 'qemu:///system', 'g'];
+  assert.deepEqual(mx.soundCalls('qemu:///system', 'g', mc.sound, true),
+    [[...b, '--remove-device', '--sound', 'all'], [...b, '--add-device', '--sound', 'model=ich9'], [...b, '--add-device', '--sound', 'model=usb']]);
+  assert.equal(mx.soundCalls('qemu:///system', 'g', mc.sound, false).length, 2);
+  const c = mx.machineCheck(mc);
+  assert.match(c, /\^snd_virmidi /);
+  assert.match(c, /-ge 2 \]/);
+  for (const sc of [s, c]) assert.equal(spawnSync('bash', ['-n'], { input: sc }).status, 0);
 });
