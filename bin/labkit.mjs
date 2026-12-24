@@ -96,7 +96,8 @@ function serverCmd(args) {
       return;
     }
     case 'creds': {   // the setup's generated credentials, into a pipe only: they go from guest to guest, never shown or kept here
-      if (!args.includes('--pipe') || process.stdout.isTTY)
+      const toFile = (() => { try { return fs.fstatSync(1).isFile(); } catch { return false; } })();   // a redirect would keep them on the host
+      if (!args.includes('--pipe') || process.stdout.isTTY || toFile)
         die('server creds --pipe [NAME…] writes the generated credentials into a pipe only, e.g. | (cd PROJECT && scripts/lab.sh exec \'umask 077; mkdir -p ~/jf-shared; cat > ~/jf-shared/creds.json\')', 2);
       const names = args.slice(1).filter((a) => a !== '--pipe');
       if (names.some((n) => !cfg.servers.some((s) => s.name === n))) die(`server creds: names are ${cfg.servers.map((s) => s.name).join(', ')}`, 2);

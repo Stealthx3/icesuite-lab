@@ -59,7 +59,7 @@ form that always works, from this checkout, is `node bin/labkit.mjs <command>` (
 - Servers: `icesuite labkit server up jellyfin@12`, then `icesuite labkit server url jellyfin@12`. `server map
   [--json]` lists them by name (`jf12`, `jf1011`, `romm55`, `grimmory36`: IceFin Player's names) with host and port.
   `server creds --pipe [NAME…]` writes the setup's generated credentials (`{name: {user, password}}`, IceFin Player's
-  `creds.json` shape) into a pipe and refuses a terminal; it reads them over ssh, not `lab exec`, whose `lab-run` would
+  `creds.json` shape) into a pipe and refuses a terminal or a file; it reads them over ssh, not `lab exec`, whose `lab-run` would
   copy them to the guest's console log. Pipe it straight into the other guest, so nothing shows or stays on the host.
 - IceFin Player's lab matrix against the shared server guest (2.6), run by IceFin's session in its own guest:
   1. `icesuite labkit server up jellyfin@12 jellyfin@10.11`, then `server map` (jf12 on :8096, jf1011 on :18096).
