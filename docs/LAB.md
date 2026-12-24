@@ -91,13 +91,22 @@ form that always works, from this checkout, is `node bin/labkit.mjs <command>` (
   over; it says so every 5 min and gives up after 2 h). A log per test, `summary.json` and `summary.md` go to
   `~/.local/state/icesuite-lab/matrix/<project>-<time>/`; the last line is `matrix: P/T pass - …`; exit 0 when all
   pass. A `fixtures` entry runs first. This repository's own: `lab-matrix.json` (the checks CI runs).
-- Harness: `icesuite lab harness PROJECT_DIR [--ref REF] [--only GATE,…] [--keep]` runs a library's gates in a clean
+- Harness: `icesuite lab harness PROJECT_DIR [--profile NAME] [--ref REF] [--only GATE,…] [--keep]` runs a library's gates in a clean
   guest: the newest volume of the profile's image (`icesuite-img-<kind>-*` in the pool), the commit's files from
   `git archive` (nothing uncommitted), the profile's `provision`, then each gate; the guest
   (`lab-icesuite-lab-harness-<project>`) is destroyed after unless `--keep`. The profile is the project's
   `.icesuite.json` `labkit.harness` (schema in `schemas/labkit.schema.json`) or this repository's
   `harness/<project>.json`: `harness/audiocaps.json` has AudioCaps' build-guest gates. Logs and the summary go to
-  `~/.local/state/icesuite-lab/harness/<project>-<time>/`.
+  `~/.local/state/icesuite-lab/harness/<project>-<time>/`. `--profile NAME` picks `labkit.harnesses.NAME` or
+  `harness/<project>-NAME.json` (guest `lab-icesuite-lab-harness-<project>-NAME`).
+  A profile's `machine` sets the guest up before the tree is copied: `kernel: "generic"` (Debian's generic kernel; the
+  cloud kernel has no sound drivers), `sound` (exactly these cards, by `virt-xml` on the shut-off guest: `ich9`,
+  `ich6` and `ac97` HDA/AC97 cards with playback and capture, `usb` for QEMU's USB Audio UAC1 device), `modules`
+  (`"name key=value …"`, loaded at boot) and `packages`. The guest is rebooted and checked (the kernel, each module,
+  the card count) before the first gate. `harness/audiocaps-capture.json` (`--profile capture`) is AudioCaps'
+  capture guest: two ich9 cards, USB Audio, snd-virmidi at index 10 and snd-seq-dummy; its gates run without a
+  sound server first, then with PipeWire, then with PulseAudio. The sandbox gate stays out: its Snap half needs the
+  Ubuntu guest.
 - Walk (the QA crawler): `icesuite labkit walk TARGET [--input mouse,keys] [--budget-min N] [--per-kind N]` walks
   `walk/targets/TARGET.json` from inside the server guest (the server on its loopback, the setup's generated
   credentials read there, headless Chromium installed in the guest on first use) and brings back

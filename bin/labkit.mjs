@@ -11,7 +11,7 @@
 //   icesuite labkit hw list [GUEST] | attach GUEST PROFILE [--layer 1|2] | detach GUEST [PROFILE]   (--uri URI)
 //   icesuite labkit hw play GUEST SCENARIO [--speed N] [--repeat N] [--out FILE] | hw av up|down|status|destroy | hw sinks
 //   icesuite labkit matrix [FILE] [--groups G,…] [--only N,…] [--skip N,…] [--list] [--out DIR] [--no-push]   (lab-matrix.json)
-//   icesuite labkit harness PROJECT_DIR [--ref REF] [--only GATE,…] [--keep]   (harness/PROJECT.json or its .icesuite.json)
+//   icesuite labkit harness PROJECT_DIR [--profile NAME] [--ref REF] [--only GATE,…] [--keep]   (harness/PROJECT[-NAME].json or its .icesuite.json)
 //   icesuite labkit walk TARGET [--input mouse,keys,pad] [--pad PROFILE] [--budget-min N] [--per-kind N]   (walk/targets/TARGET.json)
 import fs from 'node:fs';
 import os from 'node:os';
@@ -854,18 +854,25 @@ async function matrixCmd(args) {
 // The library harness: a library's gates in a clean guest from a base image, on a commit of its repository.
 // The gate list: the project's .icesuite.json labkit.harness, or this plug-in's harness/<project>.json.
 async function harnessCmd(args) {
-  const dir = args[0] && !args[0].startsWith('-') ? path.resolve(args[0]) : die('usage: icesuite lab harness PROJECT_DIR [--ref REF] [--only GATE,…] [--keep]', 2);
+  const dir = args[0] && !args[0].startsWith('-') ? path.resolve(args[0]) : die('usage: icesuite lab harness PROJECT_DIR [--profile NAME] [--ref REF] [--only GATE,…] [--keep]', 2);
   const manifest = path.join(dir, '.icesuite.json');
   if (!fs.existsSync(manifest)) die(`${dir} has no .icesuite.json`, 2);
   const man = JSON.parse(fs.readFileSync(manifest, 'utf8'));
   const project = (man.project || {}).name || '';
   if (!/^[a-z0-9][a-z0-9-]*$/.test(project)) die(`${manifest}: project.name "${project}" is not a plain name`, 2);
-  const own = path.join(PKG, 'harness', `${project}.json`);
-  const prof = (man.labkit || {}).harness || (fs.existsSync(own) ? JSON.parse(fs.readFileSync(own, 'utf8')) : die(`no harness for ${project}: add labkit.harness to its .icesuite.json, or harness/${project}.json here`, 2));
+  // a named profile (--profile capture) is labkit.harnesses.NAME there, or harness/PROJECT-NAME.json here
+  const pname = optOf(args, '--profile') || '';
+  if (pname && !/^[a-z0-9][a-z0-9-]*$/.test(pname)) die('--profile takes a plain name', 2);
+  const id = pname ? `${project}-${pname}` : project;
+  const own = path.join(PKG, 'harness', `${id}.json`);
+  const theirs = pname ? ((man.labkit || {}).harnesses || {})[pname] : (man.labkit || {}).harness;
+  const prof = theirs || (fs.existsSync(own) ? JSON.parse(fs.readFileSync(own, 'utf8'))
+    : die(`no harness for ${id}: add labkit.${pname ? `harnesses.${pname}` : 'harness'} to its .icesuite.json, or harness/${id}.json here`, 2));
   const kind = imageKind(prof.image, 'harness: "image"');
-  const role = `harness-${project}`;
-  let m, list;
+  const role = `harness-${id}`;
+  let m, list, mc;
   try {
+    mc = mx.parseMachine(prof.machine, kind, `${id} harness`);
     m = mx.parseMatrix(JSON.stringify({ role, groups: { gates: prof.gates }, ...(prof.provision ? { fixtures: { run: prof.provision, timeout: prof.provision_timeout || 3600 } } : {}) }), `${project} harness`);
     list = mx.select(m.entries, { only: optOf(args, '--only') });
   } catch (e) { die(e.message, 2); }
@@ -877,31 +884,55 @@ async function harnessCmd(args) {
   const vols = sh('virsh', ['-c', 'qemu:///system', 'vol-list', '--pool', process.env.LAB_POOL || 'VMDisks']).stdout.split('\n').map((l) => l.trim().split(/\s+/)[0]);
   const vol = mx.newestImage(vols, kind) || die(`no ${kind} image in the pool: icesuite lab image build ${kind}`);
   fs.mkdirSync(path.join(ROOT, '.lab'), { recursive: true });
-  const envFile = path.join(ROOT, '.lab', `harness-${project}.env`);
+  const envFile = path.join(ROOT, '.lab', `harness-${id}.env`);
   fs.writeFileSync(envFile, mx.harnessEnv(fs.readFileSync(path.join(PKG, 'lab.image.env'), 'utf8'), vol, prof.disk_gb));
-  const tar = path.join(ROOT, '.lab', `harness-${project}.tar.gz`);
+  const tar = path.join(ROOT, '.lab', `harness-${id}.tar.gz`);
   if (sh('git', ['-C', dir, 'archive', '--format=tar.gz', '-o', tar, commit]).status !== 0) die(`git archive of ${commit} failed`);
   const env = projectEnv({ LAB_ENV: envFile });
   const L = (a, opts) => icesuiteIn(PKG, ['lab', ...a], env, opts);
-  const out = path.join(STATE, 'harness', `${project}-${stampNow()}`);
+  const out = path.join(STATE, 'harness', `${id}-${stampNow()}`);
   console.log(`harness: ${project} at ${commit.slice(0, 12)} on ${vol}, guest lab-icesuite-lab-${role}`);
   const keep = args.includes('--keep');
   let results = [];
+  // a failed step throws, so the guest is still taken down and destroyed (unless --keep)
+  const step = (what, a) => { const r = L(a); if (r.status !== 0) throw new Error(`harness: ${what} failed: ${r.output.trim().split('\n').slice(-3).join(' / ')}`); return r; };
+  const machineFile = path.join(ROOT, '.lab', `harness-${id}-machine.sh`);
+  let failed = '';
   try {
-    for (const [what, a] of [['up', ['up', role]], ['copy', ['put', tar, '/home/lab', role]],
-      ['unpack', ['exec', '-r', role, `rm -rf /home/lab/src && mkdir -p /home/lab/src && tar -xzf /home/lab/${path.basename(tar)} -C /home/lab/src`]]]) {
-      const r = L(a);
-      if (r.status !== 0) die(`harness: ${what} failed: ${r.output.trim().split('\n').slice(-3).join(' / ')}`);
+    if (mc) {   // the profile's machine: set up, shut down, sound cards by virt-xml, boot, check
+      step('up', ['up', role]);
+      fs.writeFileSync(machineFile, mx.machineScript(mc));
+      step('copy the machine script', ['put', machineFile, '/home/lab', role]);
+      step('machine set-up', ['exec', '-r', role, `bash /home/lab/${path.basename(machineFile)}`]);
+      fs.writeFileSync(machineFile, mx.machineCheck(mc));
+      step('down', ['down', role]);
+      if (mc.sound.length) {
+        const dom = `lab-icesuite-lab-${role}`;
+        const hasSound = /<sound\b/.test(sh('virsh', ['-c', 'qemu:///system', 'dumpxml', '--inactive', dom]).stdout);
+        for (const a of mx.soundCalls('qemu:///system', dom, mc.sound, hasSound)) {
+          const x = sh('virt-xml', a);
+          if (x.status !== 0) throw new Error(`harness: virt-xml failed: ${(x.stderr || x.stdout).trim().split('\n').pop()}`);
+        }
+      }
+      step('up after the machine set-up', ['up', role]);
+      step('copy the machine check', ['put', machineFile, '/home/lab', role]);
+      console.log(step('machine check', ['exec', '-r', role, `bash /home/lab/${path.basename(machineFile)}`]).output.split('\n').filter((l) => l.startsWith('machine:')).pop() || 'machine: checked');
     }
+    for (const [what, a] of [['up', ['up', role]], ['copy', ['put', tar, '/home/lab', role]],
+      ['unpack', ['exec', '-r', role, `rm -rf /home/lab/src && mkdir -p /home/lab/src && tar -xzf /home/lab/${path.basename(tar)} -C /home/lab/src`]]]) step(what, a);
     // the image's toolchains on PATH for every gate (as images/verify.sh does)
     const pre = 'for f in ~/.cargo/env /etc/profile.d/dotnet.sh; do [ -f "$f" ] && . "$f"; done; ';
     const all = m.fixtures ? [m.fixtures, ...list] : list;
-    results = await runList(all, { cwd: PKG, env, out, pre, title: `Harness ${project} ${commit.slice(0, 12)}`, extra: { project, commit, image: vol } });
+    results = await runList(all, { cwd: PKG, env, out, pre, title: `Harness ${id} ${commit.slice(0, 12)}`, extra: { project, profile: pname || null, commit, image: vol, machine: mc } });
+  } catch (e) {
+    failed = e.message;
   } finally {
     if (keep) console.log(`harness: kept lab-icesuite-lab-${role} (icesuite lab destroy ${role} with LAB_ENV=${envFile.replace(os.homedir(), '~')})`);
     else { L(['down', role]); L(['destroy', role]); }
     fs.rmSync(tar, { force: true });
+    fs.rmSync(machineFile, { force: true });
   }
+  if (failed) die(failed);
   const passed = results.filter((r) => r.ok).length;
   console.log(`harness: ${passed}/${results.length} pass - ${path.join(out, 'summary.md').replace(os.homedir(), '~')}`);
   process.exit(results.length && passed === results.length ? 0 : 1);
