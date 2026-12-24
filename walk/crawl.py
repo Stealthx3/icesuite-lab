@@ -591,10 +591,15 @@ def main():
         page.send("Emulation.setFocusEmulationEnabled", {"enabled": True})   # focused, as a person's window is (no window manager on Xvfb)
         w, h = (int(x) for x in a.size.split(","))
         page.send("Emulation.setDeviceMetricsOverride", {"width": w, "height": h, "deviceScaleFactor": 1, "mobile": False})
-        if not re.match(r"^[a-z][a-z0-9+.-]*:", target["start"]):   # an app's own page: start from where it is
-            target["start"] = urllib.parse.urljoin(page.eval("location.href"), target["start"])
+        relative = target["start"]
+        if not re.match(r"^[a-z][a-z0-9+.-]*:", relative):   # an app's own page: start from where it is
+            target["start"] = urllib.parse.urljoin(page.eval("location.href"), relative)
+        else:
+            relative = None
         walker = Walker(page, target, a.out, a)
         walker.sign_in()
+        if relative:   # where the app is after sign-in (its first page may be one it can't navigate back to, as qrc:)
+            target["start"] = urllib.parse.urljoin(walker.href(), relative)
         walker.origin = "{0.scheme}://{0.netloc}".format(urllib.parse.urlparse(walker.href()))
         rep = {"target": target["name"], "start": walker.route(target["start"]), "when": time.strftime("%Y-%m-%d %H:%M"),
                "walks": [walker.walk(how) for how in inputs]}
