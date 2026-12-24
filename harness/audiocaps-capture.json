@@ -1,0 +1,21 @@
+{
+ "description": "AudioCaps' capture-guest gates in a clean guest from the Rust image with the machine AudioCaps' own capture guest has: Debian's generic kernel, two emulated ich9 HDA cards and QEMU's USB Audio (UAC1) device, snd-virmidi (two ports, card index 10) and snd-seq-dummy at boot. Without a sound server: gate-alsa (hw-params, busy, race, routing, midi, timing), gate-rules busy, gate-watch-ctl, gate-optin; then with PipeWire and with PulseAudio as capture-stack.sh starts them. Not here: the sandbox gate (its Snap half needs the Ubuntu guest), JACK, BlueZ and CEC",
+ "image": "rust",
+ "disk_gb": 30,
+ "machine": {
+  "kernel": "generic",
+  "sound": ["ich9", "ich9", "usb"],
+  "modules": ["snd-virmidi index=10 midi_devs=2", "snd-seq-dummy"],
+  "packages": ["v4l-utils"]
+ },
+ "provision": "bash scripts/provision-capture.sh",
+ "provision_timeout": 3600,
+ "gates": [
+  {"name": "alsa", "run": "bash scripts/gate-alsa.sh hw-params busy race routing midi timing"},
+  {"name": "rules-busy", "run": "bash scripts/gate-rules.sh busy"},
+  {"name": "watch-ctl", "run": "bash scripts/gate-watch-ctl.sh"},
+  {"name": "optin", "run": "sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libavcodec61 libasound2-plugins libspa-0.2-bluetooth gstreamer1.0-libav >/dev/null && bash scripts/gate-optin.sh default codecs active refuse"},
+  {"name": "pipewire", "run": "bash scripts/capture-stack.sh pipewire && bash scripts/gate-alsa.sh server && bash scripts/gate-server.sh pipewire pulse passive hotplug && bash scripts/gate-rules.sh rate latency"},
+  {"name": "pulseaudio", "run": "systemctl --user stop wireplumber.service pipewire-pulse.socket pipewire-pulse.service pipewire.socket pipewire.service 2>/dev/null || true; bash scripts/capture-stack.sh pulseaudio && bash scripts/gate-alsa.sh server && bash scripts/gate-server.sh pulse passive && bash scripts/gate-rules.sh routing"}
+ ]
+}

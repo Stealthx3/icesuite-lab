@@ -114,7 +114,57 @@
               }
             }
           }
+        },
+        "machine": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "the harness guest's machine, set up before the tree is copied: Debian's generic kernel, exactly these sound cards (virt-xml on its own guest), kernel modules loaded at boot with their options, extra packages",
+          "properties": {
+            "kernel": {
+              "type": "string",
+              "enum": [
+                "image",
+                "generic"
+              ]
+            },
+            "sound": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "ich9",
+                  "ich6",
+                  "ac97",
+                  "usb"
+                ]
+              }
+            },
+            "modules": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z0-9_-]+( [a-z0-9_]+=[A-Za-z0-9_,.-]+)*$"
+              }
+            },
+            "packages": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9+.-]*$"
+              }
+            }
+          }
         }
+      }
+    },
+    "harnesses": {
+      "type": "object",
+      "description": "named harness profiles (icesuite lab harness --profile NAME), each shaped as harness",
+      "propertyNames": {
+        "pattern": "^[a-z0-9][a-z0-9-]*$"
+      },
+      "additionalProperties": {
+        "$ref": "#/properties/harness"
       }
     }
   }
