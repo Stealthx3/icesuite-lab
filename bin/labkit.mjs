@@ -896,7 +896,7 @@ async function harnessCmd(args) {
       }
       step('up after the machine set-up', ['up', role]);
       step('copy the machine check', ['put', machineFile, '/home/lab', role]);
-      console.log(step('machine check', ['exec', '-r', role, `bash /home/lab/${path.basename(machineFile)}`]).output.trim().split('\n').pop());
+      console.log(step('machine check', ['exec', '-r', role, `bash /home/lab/${path.basename(machineFile)}`]).output.split('\n').filter((l) => l.startsWith('machine:')).pop() || 'machine: checked');
     }
     for (const [what, a] of [['up', ['up', role]], ['copy', ['put', tar, '/home/lab', role]],
       ['unpack', ['exec', '-r', role, `rm -rf /home/lab/src && mkdir -p /home/lab/src && tar -xzf /home/lab/${path.basename(tar)} -C /home/lab/src`]]]) step(what, a);
