@@ -29,7 +29,8 @@ and left with the target's "arrows.back" (default Escape). Findings: back-fails,
 tab-skips, arrows-no-response, arrows-skips, pad-unseen, pad-no-response, pad-skips, js-error, http-error, required-missing. Rules in --judged mark findings already judged by a person.
 Exit 0 when every walk is complete, 1 when one ran out of budget or missed a required screen, 2 on bad usage.
 """
-import argparse, json, os, re, shutil, socket, subprocess, sys, tempfile, time, urllib.parse
+import argparse
+import base64, json, os, re, shutil, socket, subprocess, sys, tempfile, time, urllib.parse
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cdp  # noqa: E402
 
@@ -80,6 +81,7 @@ DEFAULT_DANGER = (r"\b(delete|remove|log ?out|sign ?out|reset|erase|wipe|uninsta
 class Walker:
     def __init__(self, page, target, out, args):
         self.p, self.t, self.out, self.a = page, target, out, args
+        self.focus_shots, self.focus_shot = {}, None
         self.origin = "{0.scheme}://{0.netloc}".format(urllib.parse.urlparse(target["start"]))
         self.routes = [(re.compile(a), b) for a, b in target.get("routes", [])]
         danger = target.get("danger", DEFAULT_DANGER)
@@ -148,7 +150,7 @@ class Walker:
             k = self.p.eval(ACTIVE_KEY_JS)
             if k is None or k in seen:
                 break
-            seen[k] = self.focus_seen()
+            seen[k] = self.seen_with_crop(k)
             order.append(k)
             if seen[k] is False:
                 self.labels[k] = self.p.eval("(() => { const e = document.activeElement; return (e.getAttribute('aria-label') || "
@@ -243,7 +245,7 @@ class Walker:
                          or self.p.eval("typeof navigator.getGamepads !== 'function' || [...navigator.getGamepads()].some(Boolean)"))
         here = self.p.eval(ACTIVE_KEY_JS)
         paths = {here: []}
-        self.seen_focus = {here: self.focus_seen()} if here else {}
+        self.seen_focus = {here: self.seen_with_crop(here)} if here else {}
         todo = [(here, d) for d in DIRS]
         edges = {}   # (control, direction) -> where that press led, on this screen
         while todo and time.time() - t0 < budget:
@@ -274,24 +276,60 @@ class Walker:
             if here is not None and here not in paths:
                 paths[here] = paths[node] + [d]
                 if here and how == "arrows":
-                    self.seen_focus[here] = self.focus_seen()
+                    self.seen_focus[here] = self.seen_with_crop(here)
                 todo += [(here, x) for x in DIRS]
         paths.pop(None, None)
         return paths
 
+    def seen_with_crop(self, key):
+        self.focus_shot = None
+        ok = self.focus_seen()
+        if self.focus_shot:
+            self.focus_shots[key] = self.focus_shot
+        return ok
+
+    def settled_rect(self, timeout=3.0):
+        """The focused control's box once it stops moving (a TV layout scrolls the focused row into view)."""
+        end, last = time.time() + timeout, None
+        while time.time() < end:
+            r = self.p.eval(RECT_JS)
+            if r is not None and r == last:
+                return r
+            last = r
+            time.sleep(0.15)
+        return last
+
     def focus_seen(self):
         """Can a person see where focus is? The focused control's pixels against the same pixels unfocused."""
-        r = self.p.eval(RECT_JS)
+        r = self.settled_rect()
         if not r or r[2] < 1 or r[3] < 1:
             return None
-        clip = {"x": max(r[0] - 4, 0), "y": max(r[1] - 4, 0), "width": r[2] + 8, "height": r[3] + 8, "scale": 1}
+        vw, vh = self.p.eval("[innerWidth, innerHeight]")
+        if r[0] < 0 or r[1] < 0 or r[0] + r[2] > vw or r[1] + r[3] > vh:   # off screen: bring it in, as a person would scroll
+            self.p.eval("document.activeElement.scrollIntoView({block: 'center', inline: 'center'})")
+            r = self.settled_rect()
+            if not r or r[0] + r[2] < 0 or r[1] + r[3] < 0 or r[0] > vw or r[1] > vh:
+                return None
+        sx, sy = self.p.eval("[scrollX, scrollY]")   # a screenshot's clip is in document coordinates, the box in the viewport's
+        clip = {"x": max(r[0] + sx - 4, 0), "y": max(r[1] + sy - 4, 0), "width": r[2] + 8, "height": r[3] + 8, "scale": 1}
         grab = lambda: self.p.send("Page.captureScreenshot", {"format": "png", "clip": clip})["data"]  # noqa: E731
         self.wait(0.3)     # the focus ring's transition settles
         on = grab()
         self.p.eval("window.__walkFocus = document.activeElement; document.activeElement.blur()")
         self.wait(0.3)     # transitions settle
         off = grab()
+        back = self.p.eval("document.activeElement === window.__walkFocus")   # a TV layout may take focus straight back
         self.p.eval("window.__walkFocus && window.__walkFocus.focus()")
+        if back:
+            return None    # no unfocused picture to compare with
+        if on == off:      # the two crops, for a person to check the finding
+            self.shot_n += 1
+            os.makedirs(os.path.join(self.out, "shots"), exist_ok=True)
+            base = f"{self.shot_n:04d}-focus"
+            for name, data in ((f"{base}-on.png", on), (f"{base}-off.png", off)):
+                with open(os.path.join(self.out, "shots", name), "wb") as f:
+                    f.write(base64.b64decode(data))
+            self.focus_shot = f"shots/{base}-on.png and -off.png"
         return on != off
 
     def shot(self, what):
@@ -538,7 +576,7 @@ class Walker:
                     for k, ok in self.seen_focus.items():
                         if ok is False:
                             c = next((c for c in controls if c["key"] == k), None)
-                            note("focus-invisible", here, k, c["label"] if c else "")
+                            note("focus-invisible", here, k, f"{c['label'] if c else ''} ({self.focus_shots.get(k, 'no crop')})")
                     if len(paths) <= 1 and controls:
                         note("arrows-no-response", here, detail="the arrow keys moved focus nowhere", severity="error")
                     for c in controls:
@@ -559,7 +597,7 @@ class Walker:
                 for k in order:
                     if seen.get(k) is False:
                         c = next((c for c in controls if c["key"] == k), {"label": self.labels.get(k, "")})
-                        note("focus-invisible", here, k, c["label"])
+                        note("focus-invisible", here, k, f"{c['label']} ({self.focus_shots.get(k, 'no crop')})")
                 for c in controls:
                     if c["tabbable"] and c["key"] not in seen and not self.danger.search(c["label"]):
                         note("tab-skips", here, c["key"], c["label"], "info")
