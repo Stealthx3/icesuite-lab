@@ -43,6 +43,13 @@ class SignIn(unittest.TestCase):
             t = json.load(open(os.path.join(d, f)))
             self.assertTrue(t["name"] and t["start"] and t["required"], f)
             crawl.Walker(None, t, "/tmp", argparse.Namespace(per_kind=3, budget_min=1))
+            self.assertLessEqual(set(t.get("inputs", "mouse,keys").split(",")), {"mouse", "keys", "arrows", "pad"}, f)
+            for k in ("activate", "back"):
+                self.assertIn(t.get("arrows", {}).get(k, "Enter" if k == "activate" else "Escape"), crawl.KEYS, f)
+
+    def test_arrow_keys(self):
+        self.assertEqual(set(crawl.ARROWS), set(crawl.DIRS))
+        self.assertTrue(all(k in crawl.KEYS for k in crawl.ARROWS.values()))
 
 
 class Judged(unittest.TestCase):

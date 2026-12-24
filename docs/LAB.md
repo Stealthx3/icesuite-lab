@@ -124,6 +124,12 @@ form that always works, from this checkout, is `node bin/labkit.mjs <command>` (
   `WALK_SERVER`, signs in by script, and re-attaches to the app's page after each reload; `--creds` (or
   `WALK_USER` and `WALK_PASSWORD`) is that server's generated sign-in, never printed. Findings a person has judged
   go in `walk/judged.json`.
+- Arrows walk (a TV layout): `--input arrows`, or a target's `"inputs": "mouse,arrows"` (as `icefin`). Where the
+  arrow keys move focus and Tab doesn't, the keyboard walk maps focus from a fresh load of each screen by ArrowUp,
+  Down, Left and Right, as the pad walk does with the D-pad. It checks that focus can be seen on each control it
+  reaches, presses each with Enter, and leaves with the target's `arrows.back` (default Escape). `arrows.wake` is a
+  first press for a page that focuses nothing until a key is pressed. Findings: `focus-invisible`, `arrows-skips`
+  (a control the arrows never reach, info), `arrows-no-response` (the arrows moved focus nowhere).
 - Pad walk: `icesuite lab walk TARGET --input pad [--pad xbox-series|8bitdo-pro2|steam-virtual]` drives a real pad
   in the server guest (`kit/pad.py PROFILE --control FIFO`, a uinput family, under a systemd unit) into Chromium
   with a window on Xvfb. A udev rule gives joystick nodes to the walker. From a fresh load of each screen the D-pad
