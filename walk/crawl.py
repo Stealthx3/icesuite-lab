@@ -74,7 +74,7 @@ SPATIAL = ("pad", "arrows")   # walks that move focus by direction, from a map o
 DIRS = ("down", "right", "up", "left")
 DEFAULT_DANGER = (r"\b(delete|remove|log ?out|sign ?out|reset|erase|wipe|uninstall|shut ?down|restart|reboot|purge|"
                   r"clear|empty|scan|save|apply|upload|import|update|install|disable|revoke|"
-                  r"favou?rites?|like|unlike|rate|rating|add to|mark as|hide|unhide|set as)\b")
+                  r"favou?rites?|like|unlike|rate|rating|add to|mark as|hide|unhide|set as|exit|quit)\b")
 
 
 class Walker:
@@ -104,7 +104,13 @@ class Walker:
         self.p.pump(self.settle if seconds is None else seconds)
 
     def load(self, url):
+        """A fresh load of a screen. Where only the hash differs (a hash-routed app), navigating keeps the document,
+        and with it focus and open menus, so it is reloaded."""
+        same_doc = self.p.eval("location.href.split('#')[0]") == url.split("#")[0]
         self.p.send("Page.navigate", {"url": url})
+        if same_doc:
+            self.wait(0.3)
+            self.p.send("Page.reload", {"ignoreCache": False})
         for _ in range(40):
             self.wait(0.25)
             if self.p.eval("document.readyState") == "complete":
@@ -187,6 +193,20 @@ class Walker:
         wake = self.t.get("arrows", {}).get("wake", "")   # e.g. "down" when nothing has focus until a key is pressed
         if wake:
             self.move(how, wake)
+        self.focus_settles()
+
+    def focus_settles(self, timeout=6.0):
+        """A TV layout focuses its first control once the screen has drawn: wait until focus stays put, so presses
+        replayed from here lead where they led before."""
+        end, last, same = time.time() + timeout, None, 0
+        while time.time() < end:
+            k = self.p.eval(ACTIVE_KEY_JS)
+            same = same + 1 if k is not None and k == last else 0
+            if same >= 2:   # the same control three reads running
+                return k
+            last = k
+            time.sleep(0.3)
+        return last
 
     def activate(self, how):
         if how == "pad":
@@ -202,6 +222,18 @@ class Walker:
             self.key(self.t.get("arrows", {}).get("back", "Escape"))
             self.wait()
 
+    @staticmethod
+    def ways(edges, start):
+        """The shortest known presses from start to each control (breadth-first over the presses made so far)."""
+        way, todo = {start: []}, [start]
+        while todo:
+            a = todo.pop(0)
+            for (x, d), b in edges.items():
+                if x == a and b is not None and b not in way:
+                    way[b] = way[a] + [d]
+                    todo.append(b)
+        return way
+
     def pad_map(self, url, t0, budget, how="pad"):
         """Every control the D-pad (or the arrow keys) reaches from a fresh load, with the presses that reach it.
         Focus is assumed to depend only on where it is: from each control each direction is tried once. Whether
@@ -213,11 +245,17 @@ class Walker:
         paths = {here: []}
         self.seen_focus = {here: self.focus_seen()} if here else {}
         todo = [(here, d) for d in DIRS]
+        edges = {}   # (control, direction) -> where that press led, on this screen
         while todo and time.time() - t0 < budget:
-            nxt = next((x for x in todo if x[0] == here), todo[0])
+            way = self.ways(edges, here)   # the known presses from here to every control reached so far
+            nxt = min(todo, key=lambda x: len(way[x[0]]) if x[0] in way else 1 << 20)
             todo.remove(nxt)
             node, d = nxt
-            if node != here:
+            if node != here and node in way:   # there by known presses, without a reload
+                for step in way[node]:
+                    self.move(how, step)
+                here = self.p.eval(ACTIVE_KEY_JS)
+            if node != here:                    # else a fresh load and the presses from it
                 self.fresh(how, url)
                 for step in paths[node]:
                     self.move(how, step)
@@ -229,7 +267,11 @@ class Walker:
                 continue
             self.move(how, d)
             here = self.p.eval(ACTIVE_KEY_JS)
-            if here not in paths and self.route(self.href()) == self.route(url):
+            if self.route(self.href()) == self.route(url):
+                edges[(node, d)] = here
+            else:
+                here = None
+            if here is not None and here not in paths:
                 paths[here] = paths[node] + [d]
                 if here and how == "arrows":
                     self.seen_focus[here] = self.focus_seen()
@@ -352,9 +394,14 @@ class Walker:
         dialogs = self.p.eval(DIALOG_JS)
         before = {x["key"] for x in (self.p.eval(CONTROLS_JS) or [])} if how == "mouse" else None
         if how in SPATIAL:
-            for step in pos[c["key"]]:
-                self.move(how, step)
-            if self.p.eval(ACTIVE_KEY_JS) != c["key"]:
+            for attempt in (1, 2):   # a second fresh load when the presses didn't lead there (a slow first focus)
+                if attempt == 2:
+                    self.fresh(how, sc["url"])
+                for step in pos[c["key"]]:
+                    self.move(how, step)
+                if self.p.eval(ACTIVE_KEY_JS) == c["key"]:
+                    break
+            else:
                 el["outcome"] = "gone"
                 return
             self.activate(how)
@@ -457,18 +504,18 @@ class Walker:
                             note("http-error", screen, detail=k, severity="error")
             self.p.events.clear()
 
-        pad_cfg = self.t.get("pad", {})
-        if how == "pad" and pad_cfg.get("setup"):   # e.g. the interface's TV layout, where the D-pad moves focus
+        cfg = self.t.get(how, {}) if how in SPATIAL else {}   # the target's "pad" or "arrows" block
+        if cfg.get("setup"):   # e.g. the interface's TV layout, where the D-pad and the arrows move focus
             self.load(start)
-            self.p.eval(pad_cfg["setup"])
-            self.wait(float(pad_cfg.get("setup_wait", 5)))   # a setup may reload the page
+            self.p.eval(cfg["setup"])
+            self.wait(float(cfg.get("setup_wait", 5)))   # a setup may reload the page
         try:
             return self._walk(how, t0, budget, start, screens, queue, findings, note, errors)
         finally:
-            if how == "pad" and pad_cfg.get("teardown"):
+            if cfg.get("teardown"):
                 self.load(start)
-                self.p.eval(pad_cfg["teardown"])
-                self.wait(float(pad_cfg.get("setup_wait", 5)))
+                self.p.eval(cfg["teardown"])
+                self.wait(float(cfg.get("setup_wait", 5)))
 
     def _walk(self, how, t0, budget, start, screens, queue, findings, note, errors):
         while queue:
@@ -501,9 +548,10 @@ class Walker:
                     note("pad-unseen", here, detail="the page's Gamepad API shows no pad: is it in a window, and can the walker read /dev/input?", severity="error")
                 elif len(paths) <= 1 and controls:
                     note("pad-no-response", here, detail="the page sees the pad, but the D-pad moved focus nowhere", severity="error")
-                for c in controls:
-                    if c["key"] not in paths and not self.danger.search(c["label"]):
-                        note("pad-skips", here, c["key"], c["label"], "info")
+                if how == "pad":
+                    for c in controls:
+                        if c["key"] not in paths and not self.danger.search(c["label"]):
+                            note("pad-skips", here, c["key"], c["label"], "info")
                 controls = [c for c in controls if c["key"] in paths]
                 pos = paths
             elif how == "keys":
