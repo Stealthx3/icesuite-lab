@@ -34,7 +34,7 @@ build now checks a 40 GB free-space floor first (`lib/space.sh`).
 - [x] **2.3** The server guest up with Jellyfin 12.x for IceTube and the release session's plug-in channel (12.4 on :8096, 10.11 remapped to :18096)
 - [x] **2.4** RomM 5.5.2 and Grimmory v3.6.0 with generated test cartridges and books, set up unattended; all four servers come back after a guest reboot
 - [x] **2.5** `hw play` and the living-room, Deck and desk scenarios (3 Jan). Done 17 Dec: `hw play` with a timeline and `--repeat` replay; the three scenarios pass in full on the layer-3 guest, twice with matching timelines: the living room (4K HDR TV, eARC receiver, DualSense, an IR remote through rc-loopback), the Deck (its panel, Steam's pad, its speakers as an HDA codec) and the desk (SDR monitor, USB keyboard and mouse, USB headphones as a UAC1 headset)
-- [ ] **2.6** Gate: IceFin Player's lab matrix passes against the shared server guest; each standard scenario's timeline matches (3 Jan). Evidence 24 Dec (`docs/gates/P2.md`): IceFin's `app` group 23/23 against the shared Jellyfins (with its HDR10+ and Dolby Vision clips added), the scenarios' timelines matching (2.5); waiting for the owner's acceptance
+- [x] **2.6** Gate: IceFin Player's lab matrix passes against the shared server guest; each standard scenario's timeline matches (3 Jan). Evidence 24 Dec (`docs/gates/P2.md`): IceFin's `app` group 23/23 against the shared Jellyfins (with its HDR10+ and Dolby Vision clips added), the scenarios' timelines matching (2.5); accepted by the owner 24 Dec
 
 ## Phase A — Audit pieces for the Phase 2 workspace audit (17–23 Dec)
 - [x] **A.1** `icesuite labkit guests`: every lab guest on both URIs, the 3-guest cap (IceSuite only), guests paused on an error, disks outside the lab pool, pool space; Markdown or JSON in devkit's audit levels
@@ -54,5 +54,5 @@ build now checks a 40 GB free-space floor first (`lib/space.sh`).
 
 ## Phase 4 — Hosts and 1.0 (11–17 Jan)
 - [ ] **4.1** The host list and placement; hosted runners take CI-only jobs through icesuite-release's workflows
-- [ ] **4.2** The second host joins and installs the QEMU package (owner: the host itself)
-- [ ] **4.3** Gate: a guest with the HDMI sink placed on the second host gives the same Virtual AV results as on the workstation; tag 1.0 (owner)
+- [ ] **4.2** Option (c) (owner, 24 Dec: no second host for now; the spare PC is the Windows hardware test machine): a fresh lab guest from a base image installs the QEMU package (`qemu install`) and passes `qemu check`; adding a host later is a section in `docs/LAB.md`
+- [ ] **4.3** Gate (option (c)): the QEMU package installs and passes `qemu check` on a fresh lab guest, and a guest with the HDMI sink there gives the same Virtual AV results as on the workstation's QEMU; tag 1.0 (owner)
