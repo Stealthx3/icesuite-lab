@@ -7,6 +7,7 @@
 #        windows/win11-dev.sh provision  install the toolchains over SSH (windows/provision.ps1)
 #        windows/win11-dev.sh check      WS1 gate: each toolchain builds a hello-world (windows/check.ps1)
 #        windows/win11-dev.sh up|down|status|ip|ssh [CMD]|view
+#        windows/win11-dev.sh put LOCAL... GUEST_DIR | get GUEST_PATH... LOCAL_DIR   scp, recursive (C:/x/y paths)
 #        windows/win11-dev.sh destroy    remove the guest, its disk, NVRAM and TPM state (revert by rebuild)
 # Host exception to VM Lab Standard v1.4 (docs/LAB.md): UEFI + Secure Boot + TPM 2.0, no cloud-init, no
 # internal snapshots. It counts as one of the 3 IceSuite guests; shut it down after each work unit.
@@ -26,6 +27,23 @@ SSH_OPTS=(-o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$STATE/know
 gssh() { local ip; ip="$(ip_of)"; [ -n "$ip" ] || die "no address yet (is it running? $(state))"; ssh "${SSH_OPTS[@]}" "$WIN_USER@$ip" "$@"; }
 probe() { local ip; ip="$(ip_of)"; [ -n "$ip" ] && ssh "${SSH_OPTS[@]}" "$WIN_USER@$ip" "$@"; }   # like gssh, never exits
 gscp() { local ip; ip="$(ip_of)"; scp -q "${SSH_OPTS[@]}" "$1" "$WIN_USER@$ip:$2"; }
+# put LOCAL... GUEST_DIR and get GUEST_PATH... LOCAL_DIR: so sessions needn't write scp lines by hand. Guest paths
+# take forward slashes (C:/Users/lab/src); the guest folder of a put is made first.
+cmd_put() {
+  [ $# -ge 2 ] || { echo "usage: put LOCAL... GUEST_DIR" >&2; exit 2; }
+  local dest="${*: -1}" ip; set -- "${@:1:$#-1}"
+  ip="$(ip_of)"; [ -n "$ip" ] || die "no address yet (is it running? $(state))"
+  gssh "New-Item -ItemType Directory -Force '${dest//\'/}' | Out-Null"
+  scp -q -r "${SSH_OPTS[@]}" "$@" "$WIN_USER@$ip:$dest"
+}
+cmd_get() {
+  [ $# -ge 2 ] || { echo "usage: get GUEST_PATH... LOCAL_DIR" >&2; exit 2; }
+  local dest="${*: -1}" ip src=(); set -- "${@:1:$#-1}"
+  ip="$(ip_of)"; [ -n "$ip" ] || die "no address yet (is it running? $(state))"
+  for p in "$@"; do src+=("$WIN_USER@$ip:$p"); done
+  mkdir -p "$dest"
+  scp -q -r "${SSH_OPTS[@]}" "${src[@]}" "$dest"
+}
 
 # The guests that count toward the cap: lab-* and argosy-lab-*, less the ignore patterns. These are lab-ti-* always,
 # LAB_MAX_GUESTS_IGNORE (space-separated globs, as devkit's lab.sh reads it) and machine.json's
@@ -187,6 +205,8 @@ case "$c" in
   ip) ip_of ;;
   count-guests) count_suite ;;   # names on stdin: how many count toward the cap (for the tests)
   ssh) gssh "$@" ;;
+  put) cmd_put "$@" ;;
+  get) cmd_get "$@" ;;
   view) exists && virt-manager --connect "$WIN_URI" --show-domain-console "$WIN_GUEST" >/dev/null 2>&1 & ;;
-  *) sed -n '2,10p' "$0"; exit 2 ;;
+  *) sed -n '2,11p' "$0"; exit 2 ;;
 esac
