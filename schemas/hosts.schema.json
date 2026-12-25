@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/Stealthx3/icesuite-lab/main/schemas/hosts.schema.json",
+  "title": "icesuite-lab: the lab host list (machine.json lab.hosts)",
+  "description": "Each lab host, by a short name, in devkit's per-machine file ~/.config/icesuite/machine.json under lab.hosts. Read by `icesuite labkit hosts` and `icesuite labkit place`. Without lab.hosts the machine itself is the one host, `local`, on lab.uri. Never committed: it holds this machine's hosts.",
+  "type": "object",
+  "propertyNames": { "pattern": "^[a-z0-9][a-z0-9-]*$" },
+  "additionalProperties": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["uri"],
+    "properties": {
+      "uri": { "type": "string", "pattern": "^[a-z+]+://", "description": "libvirt URI of the host: qemu:///system for this machine, qemu+ssh://USER@HOST/system for another" },
+      "pool": { "type": "string", "minLength": 1, "description": "the storage pool there for lab disks (default lab.pool, else VMDisks)" },
+      "memoryMb": { "type": "integer", "minimum": 1, "description": "the host's memory as listed; `hosts` reads the real total and free memory from libvirt" },
+      "gpu": { "type": "boolean", "description": "the host has a GPU guests may use (`icesuite labkit place --needs gpu`)" },
+      "qemuIcesuite": { "type": "boolean", "description": "the host has the IceSuite QEMU package; `hosts` and `place` probe it (qemu check) where they can and say when the probe disagrees" },
+      "maxGuests": { "type": "integer", "minimum": 1, "description": "IceSuite guests allowed at once there (default lab.maxGuests, else 3)" },
+      "reserveMb": { "type": "integer", "minimum": 0, "description": "memory kept for the host itself when placing (default lab.hostReserveMb, else 4096)" },
+      "ssh": { "type": "string", "minLength": 1, "description": "ssh destination (USER@HOST or an ssh config alias) for probing the IceSuite QEMU on a remote host, with a key and no prompt" }
+    }
+  }
+}

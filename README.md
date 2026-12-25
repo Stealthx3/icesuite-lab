@@ -37,6 +37,8 @@ icesuite labkit server url jellyfin@12     # its address, after any port remappi
 icesuite labkit image build rust           # build the Rust base image
 icesuite labkit win build                  # the Windows 11 development guest
 icesuite labkit guests                     # lab findings for the audit
+icesuite labkit hosts                      # the lab hosts and what each can run
+icesuite labkit place --ram-mb 4096        # LAB_URI=… LAB_HOST=… for a new guest
 ```
 
 With devkit 1.2.0 or later every `icesuite labkit X` is also `icesuite lab X`.

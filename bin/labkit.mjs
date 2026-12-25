@@ -12,6 +12,7 @@
 //   icesuite labkit hw play GUEST SCENARIO [--speed N] [--repeat N] [--out FILE] | hw av up|down|status|destroy | hw sinks
 //   icesuite labkit matrix [FILE] [--groups G,…] [--only N,…] [--skip N,…] [--list] [--out DIR] [--no-push]   (lab-matrix.json)
 //   icesuite labkit harness PROJECT_DIR [--profile NAME] [--ref REF] [--only GATE,…] [--keep]   (harness/PROJECT[-NAME].json or its .icesuite.json)
+//   icesuite labkit hosts [--json] [--quick] | place [--project NAME] [--role ROLE] [--ram-mb N] [--disk-gb N] [--needs qemu-icesuite,gpu]
 //   icesuite labkit walk TARGET [--input mouse,keys,pad] [--pad PROFILE] [--budget-min N] [--per-kind N]   (walk/targets/TARGET.json)
 import fs from 'node:fs';
 import os from 'node:os';
@@ -19,10 +20,11 @@ import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { planPorts, listeningPorts, findServer } from '../lib/ports.mjs';
-import { parseList, findings, toMarkdown } from '../lib/guests.mjs';
+import { parseList, findings, toMarkdown, isSuiteGuest, ACTIVE } from '../lib/guests.mjs';
 import * as hw from '../lib/hw.mjs';
 import * as scn from '../lib/scenario.mjs';
 import * as mx from '../lib/matrix.mjs';
+import * as hosts from '../lib/hosts.mjs';
 
 const PKG = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ROOT = process.env.ICESUITE_ROOT || process.cwd();
@@ -938,6 +940,95 @@ async function harnessCmd(args) {
   process.exit(results.length && passed === results.length ? 0 : 1);
 }
 
+// ---- hosts and placement (PLAN 4.1): machine.json lab.hosts, lib/hosts.mjs ------------------------------------
+function machineData() {
+  const f = process.env.ICESUITE_MACHINE || path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'icesuite', 'machine.json');
+  if (!fs.existsSync(f)) return {};   // no file (CI): this machine is the one host
+  try { return JSON.parse(fs.readFileSync(f, 'utf8')); }
+  catch (e) { if (!machineData.warned) console.error(`labkit: warning: ${f.replace(os.homedir(), '~')} is not valid JSON (${e.message}); using this machine as the one host`); machineData.warned = true; return {}; }
+}
+const SSH_OPTS = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5', '-o', 'LogLevel=ERROR'];
+// The IceSuite QEMU: quick (package state and the sink device) or full (qemu/check.sh, local only)
+function probeQemu(h, full) {
+  const quick = "dpkg-query -W -f '${db:Status-Abbrev}' icesuite-qemu 2>/dev/null | grep -q '^ii' && /opt/icesuite-qemu/bin/qemu-system-x86_64 -device help 2>&1 | grep -q '\"hda-hdmi-sink\"'";
+  if (hosts.isLocalUri(h.uri)) {
+    if (full) { const r = sh('bash', [path.join(PKG, 'qemu', 'check.sh')]); return { ok: r.status === 0, detail: (r.stdout.match(/^FAIL .*/m) || [''])[0] }; }
+    return { ok: sh('bash', ['-c', quick]).status === 0 };
+  }
+  if (!h.ssh) return { ok: h.qemuIcesuite === true ? true : h.qemuIcesuite === false ? false : null, detail: 'not probed (no ssh in its entry): as listed' };
+  const r = spawnSync('ssh', [...SSH_OPTS, h.ssh, quick], { encoding: 'utf8', timeout: 20000 });
+  return r.status === 255 || r.status === null ? { ok: null, detail: `ssh ${h.ssh} failed` } : { ok: r.status === 0 };
+}
+function probeHost(h, { full = false } = {}) {
+  const m = machineData();
+  const ignore = [...new Set(['lab-ti-*', 'lab-jobs-*', 'lab-tick-tock-*', ...(m.lab?.maxGuestsIgnore || []), ...String(process.env.LAB_MAX_GUESTS_IGNORE || '').split(/\s+/).filter(Boolean)])];
+  // a remote host may hang (ssh, DNS): every virsh call gets a time limit and never asks on a terminal
+  const uriOf = (u) => (/\+ssh/.test(u) && !/no_tty=/.test(u) ? `${u}${u.includes('?') ? '&' : '?'}no_tty=1` : u);
+  const virsh = (u, a) => spawnSync('virsh', ['-c', uriOf(u), ...a], { encoding: 'utf8', timeout: 15000, stdio: ['ignore', 'pipe', 'pipe'] });
+  const out = { ...h, poolName: h.pool, reachable: virsh(h.uri, ['-q', 'version']).status === 0 };
+  if (!out.reachable) return out;
+  out.pool = hosts.parsePoolInfo(virsh(h.uri, ['pool-info', h.pool]).stdout);
+  const local = hosts.isLocalUri(h.uri);
+  out.mem = local ? hosts.parseMeminfo(fs.readFileSync('/proc/meminfo', 'utf8')) : hosts.parseNodeMem(virsh(h.uri, ['nodememstats']).stdout);
+  if (out.mem && h.memoryMb && !local) out.mem.listedMb = h.memoryMb;
+  let n = 0;
+  for (const uri of local ? ['qemu:///system', 'qemu:///session'] : [h.uri]) {
+    const l = virsh(uri, ['list', '--all']);
+    if (l.status === 0) n += parseList(l.stdout).filter((g) => ACTIVE.has(g.state) && isSuiteGuest(g.name, { ignore })).length;
+  }
+  if (local && avPid()) n += 1;
+  out.guests = n;
+  const q = probeQemu(h, full);
+  out.qemu = q.ok; out.qemuDetail = q.detail;
+  return out;
+}
+function hostsCmd(args) {
+  const list = hosts.readHosts(machineData(), process.env).map((h) => probeHost(h, { full: !args.includes('--quick') }));
+  if (args.includes('--json')) { console.log(JSON.stringify({ hosts: list }, null, 1)); process.exit(list.every((h) => h.reachable && h.pool?.running) ? 0 : 1); }
+  const yn = (b) => (b === true ? 'yes' : b === false ? 'no' : '?');
+  console.log('| Host | libvirt | Pool | Free memory | IceSuite guests | IceSuite QEMU | GPU |');
+  console.log('| --- | --- | --- | --- | --- | --- | --- |');
+  let bad = 0;
+  for (const h of list) {
+    const ok = h.reachable && h.pool?.running;
+    if (!ok) bad++;
+    const pool = !h.reachable ? '—' : h.pool ? `${h.poolName} ${h.pool.running ? 'running' : 'NOT running'}, ${h.pool.freeGb?.toFixed(0)} GB free` : `NO pool ${h.poolName}`;
+    const mem = h.mem ? `${h.mem.freeMb} of ${h.mem.totalMb} MB` : '—';
+    const q = `${yn(h.qemu)}${h.qemuDetail ? ` (${h.qemuDetail.replace(/^FAIL\s*/, '')})` : ''}${h.qemuIcesuite !== undefined && h.qemu != null && h.qemuIcesuite !== h.qemu ? ` — listed as ${yn(h.qemuIcesuite)}` : ''}`;
+    console.log(`| ${h.name}${h.implicit ? ' (this machine; no lab.hosts)' : ''} | ${h.reachable ? `ok (${h.uri})` : `NOT reachable (${h.uri})`} | ${pool} | ${mem} | ${h.reachable ? `${h.guests} of ${h.maxGuests}` : '—'} | ${q} | ${yn(h.gpu)} |`);
+  }
+  process.exit(bad ? 1 : 0);
+}
+function placeCmd(args) {
+  const opt = (k) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : undefined; };
+  const known = ['--project', '--role', '--ram-mb', '--disk-gb', '--needs'];
+  for (let i = 0; i < args.length; i++) {
+    if (!known.includes(args[i]) || args[i + 1] === undefined || args[i + 1].startsWith('--')) die(`place: usage: place [--project NAME] [--role ROLE] [--ram-mb N] [--disk-gb N] [--needs ${hosts.NEEDS.join(',')}] (bad "${args[i]}")`, 2);
+    i++;
+  }
+  let needs;
+  try { needs = hosts.parseNeeds(opt('--needs')); } catch (e) { die(`place: ${e.message}`, 2); }
+  for (const k of ['--ram-mb', '--disk-gb']) if (opt(k) !== undefined && !(Number(opt(k)) > 0)) die(`place: ${k} wants a positive number`, 2);
+  // the project's lab env (LAB_ENV, default lab.env, beside .icesuite.json): its pin and sizes, unless given here
+  const envFile = path.join(ROOT, process.env.LAB_ENV || 'lab.env');
+  const penv = fs.existsSync(envFile) ? hosts.parseEnvFile(fs.readFileSync(envFile, 'utf8')) : {};
+  const m = machineData();
+  const spec = {
+    ramMb: Number(opt('--ram-mb') || penv.LAB_RAM_MB || 0),
+    diskGb: Number(opt('--disk-gb') || penv.LAB_DISK_GB || 0),
+    needs,
+    floorGb: Number(process.env.LAB_FREE_FLOOR_GB ?? m.lab?.freeFloorGb ?? 40),
+  };
+  const pin = process.env.LAB_HOST || penv.LAB_HOST || undefined;
+  const list = hosts.readHosts(m, process.env).map((h) => probeHost(h));
+  const r = hosts.choose(list, spec, pin);
+  const who = [opt('--project'), opt('--role')].filter(Boolean).join('/');
+  if (!r.host) { console.error(`place${who ? ` ${who}` : ''}: no host fits: ${r.reason}`); process.exit(3); }
+  console.log(`LAB_URI=${r.host.uri} LAB_HOST=${r.host.name}`);
+  console.error(`place${who ? ` ${who}` : ''}: ${r.reason}`);
+  for (const w of r.warnings || []) console.error(`place: note: ${w}`);
+}
+
 // ---- qemu (the IceSuite QEMU package, layer 3) -----------------------------------------------------------
 function qemuCmd(args) {
   const sub = args[0] || 'status';
@@ -988,9 +1079,11 @@ switch (cmd) {
   case 'walk': walkCmd(rest); break;
   case 'matrix': await matrixCmd(rest); break;
   case 'harness': await harnessCmd(rest); break;
+  case 'hosts': hostsCmd(rest); break;
+  case 'place': placeCmd(rest); break;
   case undefined: case 'help': case '--help': case '-h': {
     const src = fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n');
-    console.log(src.slice(1, 13).map((l) => l.replace(/^\/\/ ?/, '')).join('\n')); break;
+    console.log(src.slice(1, 14).map((l) => l.replace(/^\/\/ ?/, '')).join('\n')); break;
   }
   default: die(`unknown command "${cmd}" (try: icesuite labkit help)`, 2);
 }
