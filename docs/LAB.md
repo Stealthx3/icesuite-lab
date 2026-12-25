@@ -91,7 +91,7 @@ form that always works, from this checkout, is `node bin/labkit.mjs <command>` (
      with its own Jellyfin containers stopped, forward its loopback ports to the server guest: `socat
      TCP-LISTEN:8096,bind=127.0.0.1,fork,reuseaddr TCP:<server>:18096` and `TCP-LISTEN:8097,… TCP:<server>:8096`.
   4. Run its matrix with `ICEFIN_JF_DIR=$HOME/jf-shared`, then stop the forwards and start its own servers again.
-- Windows: `icesuite labkit win build`, `win provision`, `win check`, `win up`, `win down`; files to and from it with `win put LOCAL… GUEST_DIR` and `win get GUEST_PATH… LOCAL_DIR` (scp, recursive, guest paths as `C:/Users/lab/src`; a put makes the guest folder first)
+- Windows: `icesuite labkit win build`, `win provision`, `win check`, `win up`, `win down`; files to and from it with `win put LOCAL… GUEST_DIR` and `win get GUEST_PATH… LOCAL_DIR` (scp, recursive, guest paths as `C:/Users/lab/src`, spaces allowed; a put makes the guest folder first, and a folder goes inside it: `win put src C:/x` gives `C:/x/src`). Tested 25 Dec: a file and a tree each way, byte-identical
 - Kit: `icesuite labkit hw list` (profiles and their layers), `hw attach GUEST PROFILE [--layer 1|2]`, `hw list GUEST`,
   `hw detach GUEST [PROFILE]`. What hw attached is kept in `~/.local/state/icesuite-lab/hw/<guest>.json`.
 - Scenarios: `icesuite labkit hw play GUEST SCENARIO [--speed N] [--repeat N]` runs `scenarios/<name>.txt` (devices,
@@ -167,6 +167,11 @@ form that always works, from this checkout, is `node bin/labkit.mjs <command>` (
   Player reads the pad through SDL, not the Gamepad API: its pad walk runs beside the app in its guest. The server guest needs Debian's generic kernel for uinput: `icesuite lab server kernel` moves it
   there once (one reboot; the servers come back on their own). uhid pads (DualSense, Switch Pro) take no presses
   yet.
+- The P4 gate, option (c): `qemu/fresh-guest.sh [--keep]` makes a fresh guest from the newest hw image, installs the
+  built package there, runs `qemu check`, then `hw av up` and `hw sinks` inside it (nested), and brings the rows back to
+  `~/.local/state/icesuite-lab/gate/p4-fresh-<time>/`; `node qemu/compare-sinks.mjs A.json B.json` compares two
+  `hw sinks` runs row by row. `hw av` runs on a machine without libvirt with `ICESUITE_AV_IMAGE` (a readable hw image)
+  and `ICESUITE_AV_DIR` (the folder for its overlay). Evidence in `docs/gates/P4.md`.
 - Kit, layer 3 package: `icesuite labkit qemu build` (the package, in a clean short-lived guest), `qemu install` and
   `qemu remove` (on a host, with sudo), `qemu check`, `qemu status`. The package installs under `/opt/icesuite-qemu`,
   beside the system QEMU, never over it.
