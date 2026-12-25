@@ -67,6 +67,13 @@ ACTIVE_KEY_JS = r"""(() => { let e = document.activeElement; if (!e || e === doc
 # focus visible: the control's pixels (with a margin for a ring) differ between focused and not
 RECT_JS = r"""(() => { const e = document.activeElement; if (!e || e === document.body) return null;
   const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()"""
+# after an arrow press on a scrolling screen: what focus is on, where it is, and how far the page and every scrolling
+# box around it have scrolled; the screen has settled when this stops changing (a guide scrolls after focus moves)
+MOTION_JS = r"""(() => { const e = document.activeElement; const out = [scrollX, scrollY];
+  if (e && e !== document.body) { const r = e.getBoundingClientRect(); out.push(Math.round(r.left), Math.round(r.top));
+    for (let a = e.parentElement; a && a !== document.body; a = a.parentElement)
+      if (a.scrollHeight > a.clientHeight || a.scrollWidth > a.clientWidth) out.push(a.scrollLeft, a.scrollTop); }
+  return JSON.stringify(out); })()"""
 DIALOG_JS = r"""(() => [...document.querySelectorAll('[role=dialog],[role=alertdialog],dialog[open],[aria-modal="true"]')]
   .filter((e) => { const r = e.getBoundingClientRect(); return r.width > 1 && r.height > 1 && getComputedStyle(e).visibility !== 'hidden'; }).length)()"""
 KEYS = {"Tab": 9, "Enter": 13, "Escape": 27, "Backspace": 8, "ArrowLeft": 37, "ArrowUp": 38, "ArrowRight": 39, "ArrowDown": 40}
@@ -187,6 +194,27 @@ class Walker:
         else:
             self.key(ARROWS[d])
             self.wait(float(self.t.get("arrows", {}).get("settle", 0.3)))
+            if self.scrolling():
+                self.motion_settles()
+
+    def scrolling(self):
+        """Is this a screen that scrolls after focus moves (the target's "arrows.scrolling", a pattern on the route)?
+        There focus is read only once the scroll has finished, so a control reached by a press isn't missed."""
+        pat = self.t.get("arrows", {}).get("scrolling", "")
+        return bool(pat) and re.search(pat, self.route(self.href()) or "") is not None
+
+    def motion_settles(self, timeout=None):
+        """Wait until focus, its box and every scroll offset around it stay the same for three reads running."""
+        timeout = float(self.t.get("arrows", {}).get("scroll_settle", 3.0)) if timeout is None else timeout
+        end, last, same = time.time() + timeout, None, 0
+        while time.time() < end:
+            m = self.p.eval(MOTION_JS)
+            same = same + 1 if m == last else 0
+            if same >= 2:
+                return True
+            last = m
+            time.sleep(0.1)
+        return False
 
     def fresh(self, how, url):
         if how == "pad":

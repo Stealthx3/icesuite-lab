@@ -21,7 +21,7 @@
  "routes": [["^[^#]*#", "#"]],
  "required": ["#/home", "#/(movies|tv|music|list|livetv|books|photos|musicvideos|homevideos)", "#/details", "#/search", "#/mypreferencesmenu", "#/video"],
  "inputs": "mouse,arrows",
- "arrows": {"back": "Escape"},
+ "arrows": {"back": "Escape", "scrolling": "#/livetv"},
  "pad": {"gamepad_api": false, "wake": ""},
  "danger_extra": "\\b(forget|disconnect|mark (as )?(un)?played|mark (as )?(un)?watched|dislike|cancel|record|rename|edit (metadata|images|subtitles)|identify|refresh metadata|switch user|change server|select server|add server|quick connect|password|pin|download|sync|dashboard)\\b"
 }
