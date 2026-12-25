@@ -24,10 +24,27 @@ rootless podman; the Windows guest is a full VM by nature.
 | `lab-icesuite-lab-av` | — (`hw av`) | — | The layer-3 guest: a plain QEMU process on the IceSuite QEMU with the HDMI sink, from the `hw` image; ssh on 127.0.0.1:22222; state in `~/.local/state/icesuite-lab/av/` (QEMU's stderr in `qemu.log`, earlier captures in `capture/before-<time>/`). Counts toward the cap |
 | `lab-icesuite-lab-win11dev` | `windows/win11-dev.env` | — | The Windows 11 development guest (WS1), `windows/win11-dev.sh` |
 
-At most 3 IceSuite guests run at once on the host, across every session, counting both
-`qemu:///system` and `qemu:///session`, lab-ti-* excluded (machine.json `lab.maxGuestsIgnore`), argosy-lab-*
-included: devkit doesn't see that one (another URI, no lab- prefix), so count it by hand before `up`. Shut every guest down at the end of each work unit; the Windows guest
-is large (12 GB of memory), so never leave it running.
+At most 3 IceSuite guests run at once on the host, across every session, counting both `qemu:///system` and
+`qemu:///session`. Shut every guest down at the end of each work unit; the Windows guest is large (12 GB of memory),
+so never leave it running.
+
+**Which guests count.** labkit (`guests`, `hosts`, `place`, `hw av up`) and `win11-dev.sh` count IceSuite's own
+names only, so a new project's guests never count by accident (`lib/guests.mjs`, checked against both URIs 25 Dec):
+
+| Counts (IceSuite) | Whose |
+| --- | --- |
+| `lab-ice*` | IceFin, IceBreaker, IceTube, IceArchive, IceCaps, IceReport, IceTheme, every `icesuite-*` repository |
+| `lab-audiocaps-*`, `lab-displaycaps-*`, `lab-inputcaps-*` | the foundational libraries |
+| `lab-jfsso-*` | the Jellyfin SSO server |
+| `argosy-lab-*` | Argosy's test desktops, on `qemu:///session` (owner, 17 Dec) |
+
+Never counted, even if a name above matched: `lab-ti-*`, `lab-jobs-*`, `lab-tick-tock-*`, `lab-th-*` (New Dawn),
+`lab-altered-*` (Altered Universe). `LAB_SUITE_GUESTS` adds IceSuite names and `LAB_MAX_GUESTS_IGNORE` or
+machine.json's `lab.maxGuestsIgnore` adds ignores (space-separated globs).
+
+devkit's `lab up` counts every `lab-*` guest on its own URI less `lab.maxGuestsIgnore`, and doesn't see
+`argosy-lab-*`. For it to agree with labkit, machine.json needs one line (sitting-queue row 68):
+`"maxGuestsIgnore": ["lab-ti-*", "lab-jobs-*", "lab-tick-tock-*", "lab-th-*", "lab-altered-*"]`.
 
 ## Provisioning
 

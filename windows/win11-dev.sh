@@ -27,24 +27,26 @@ gssh() { local ip; ip="$(ip_of)"; [ -n "$ip" ] || die "no address yet (is it run
 probe() { local ip; ip="$(ip_of)"; [ -n "$ip" ] && ssh "${SSH_OPTS[@]}" "$WIN_USER@$ip" "$@"; }   # like gssh, never exits
 gscp() { local ip; ip="$(ip_of)"; scp -q "${SSH_OPTS[@]}" "$1" "$WIN_USER@$ip:$2"; }
 
-# The guests that count toward the cap: lab-* and argosy-lab-*, less the ignore patterns. These are lab-ti-* always,
-# LAB_MAX_GUESTS_IGNORE (space-separated globs, as devkit's lab.sh reads it) and machine.json's
-# lab.maxGuestsIgnore, so other projects' guests (lab-jobs-*, lab-tick-*) can be left out as the owner's rule says.
+# The guests that count toward the cap: IceSuite's own names (lib/guests.mjs SUITE_GUESTS, plus LAB_SUITE_GUESTS),
+# less other projects' guests (OTHER_GUESTS, plus LAB_MAX_GUESTS_IGNORE and machine.json's lab.maxGuestsIgnore).
+suite_patterns() { echo "lab-ice* lab-audiocaps-* lab-displaycaps-* lab-inputcaps-* lab-jfsso-* argosy-lab-* ${LAB_SUITE_GUESTS:-}"; }
 ignore_patterns() {
   local m="${XDG_CONFIG_HOME:-$HOME/.config}/icesuite/machine.json"
-  echo "lab-ti-* ${LAB_MAX_GUESTS_IGNORE:-}"
+  echo "lab-ti-* lab-jobs-* lab-tick-tock-* lab-th-* lab-altered-* ${LAB_MAX_GUESTS_IGNORE:-}"
   [ -r "$m" ] && python3 -c 'import json,sys; print(" ".join(json.load(open(sys.argv[1])).get("lab", {}).get("maxGuestsIgnore", [])))' "$m" 2>/dev/null || true
 }
 count_suite() { # names on stdin -> how many count (the Windows guest itself never does)
-  local pats=() g p skip n=0
+  local pats=() incl=() g p hit skip n=0
   read -r -a pats <<< "$(ignore_patterns | tr '\n' ' ')"
+  read -r -a incl <<< "$(suite_patterns)"
   while read -r g; do
-    [[ "$g" == lab-* || "$g" == argosy-lab-* ]] || continue
-    [ "$g" = "$WIN_GUEST" ] && continue
-    skip=0
-    # shellcheck disable=SC2053 # the pattern is meant to match
+    [ -n "$g" ] && [ "$g" != "$WIN_GUEST" ] || continue
+    hit=0; skip=0
+    # shellcheck disable=SC2053 # the patterns are meant to match
+    for p in "${incl[@]}"; do [[ "$g" == $p ]] && hit=1; done
+    # shellcheck disable=SC2053
     for p in "${pats[@]}"; do [[ "$g" == $p ]] && skip=1; done
-    (( skip )) || n=$((n + 1))
+    (( hit && ! skip )) && n=$((n + 1))
   done
   echo "$n"
 }
