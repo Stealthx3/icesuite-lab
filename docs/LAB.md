@@ -61,6 +61,14 @@ form that always works, from this checkout, is `node bin/labkit.mjs <command>` (
   `server creds --pipe [NAME…]` writes the setup's generated credentials (`{name: {user, password}}`, IceFin Player's
   `creds.json` shape) into a pipe and refuses a terminal or a file; it reads them over ssh, not `lab exec`, whose `lab-run` would
   copy them to the guest's console log. Pipe it straight into the other guest, so nothing shows or stays on the host.
+- Placement (PLAN 4.1, to be built; the interface devkit's `lab up` hook will call):
+  `icesuite labkit place [--project NAME] [--role ROLE] [--ram-mb N] [--disk-gb N] [--needs qemu-icesuite,gpu]`.
+  - It reads the host list (`~/.config/icesuite/machine.json`) and the project's pin (a `LAB_HOST` in its lab env).
+    It picks the host with the most free memory that meets `--needs` and has the room.
+  - stdout is one line, `LAB_URI=<uri> LAB_HOST=<name>`; the reason for the choice goes to stderr.
+  - Exit 0 means placed. Exit 3 means no host fits, with the reason on stderr; `lab up` then stops. Exit 2 means a
+    usage error.
+  - With a single host it prints that host's URI, so `lab up` behaves as today.
 - The shared Jellyfins' media: `make-media.sh`'s SDR and HDR10 clips, and `make-hdr-media.sh`'s HDR10+ and Dolby Vision
   5 and 8.1 clips (IceFin Player's, all generated). `server provision` builds hdr10plus_tool 1.7.2 and dovi_tool 2.3.1
   from their tags; `server up` makes the clips and rescans.
