@@ -27,13 +27,33 @@ gssh() { local ip; ip="$(ip_of)"; [ -n "$ip" ] || die "no address yet (is it run
 probe() { local ip; ip="$(ip_of)"; [ -n "$ip" ] && ssh "${SSH_OPTS[@]}" "$WIN_USER@$ip" "$@"; }   # like gssh, never exits
 gscp() { local ip; ip="$(ip_of)"; scp -q "${SSH_OPTS[@]}" "$1" "$WIN_USER@$ip:$2"; }
 
-suite_active() { # IceSuite guests holding memory on either URI (lab-*, argosy-lab-*), never lab-ti-*
-  for u in qemu:///system qemu:///session; do virsh -c "$u" list --name 2>/dev/null; done \
-    | grep -E '^(lab-|argosy-lab-)' | grep -v '^lab-ti-' | grep -vx "$WIN_GUEST" | grep -c . || true
+# The guests that count toward the cap: lab-* and argosy-lab-*, less the ignore patterns. These are lab-ti-* always,
+# LAB_MAX_GUESTS_IGNORE (space-separated globs, as devkit's lab.sh reads it) and machine.json's
+# lab.maxGuestsIgnore, so other projects' guests (lab-jobs-*, lab-tick-*) can be left out as the owner's rule says.
+ignore_patterns() {
+  local m="${XDG_CONFIG_HOME:-$HOME/.config}/icesuite/machine.json"
+  echo "lab-ti-* ${LAB_MAX_GUESTS_IGNORE:-}"
+  [ -r "$m" ] && python3 -c 'import json,sys; print(" ".join(json.load(open(sys.argv[1])).get("lab", {}).get("maxGuestsIgnore", [])))' "$m" 2>/dev/null || true
+}
+count_suite() { # names on stdin -> how many count (the Windows guest itself never does)
+  local pats=() g p skip n=0
+  read -r -a pats <<< "$(ignore_patterns | tr '\n' ' ')"
+  while read -r g; do
+    [[ "$g" == lab-* || "$g" == argosy-lab-* ]] || continue
+    [ "$g" = "$WIN_GUEST" ] && continue
+    skip=0
+    # shellcheck disable=SC2053 # the pattern is meant to match
+    for p in "${pats[@]}"; do [[ "$g" == $p ]] && skip=1; done
+    (( skip )) || n=$((n + 1))
+  done
+  echo "$n"
+}
+suite_active() { # IceSuite guests holding memory on either URI
+  for u in qemu:///system qemu:///session; do virsh -c "$u" list --name 2>/dev/null; done | count_suite
 }
 check_cap() {
   local n; n="$(suite_active)"
-  (( n < 3 )) || die "guest limit: $n IceSuite guests already active (cap 3, lab-ti-* not counted); shut one down first"
+  (( n < 3 )) || die "guest limit: $n IceSuite guests already active (cap 3; not counted: $(ignore_patterns | tr '\n' ' ')); shut one down first"
 }
 check_space() { # installed and provisioned, the thin disk holds about 45 GB
   # shellcheck disable=SC1091
@@ -165,6 +185,7 @@ case "$c" in
   destroy) cmd_destroy ;;
   status) exists && echo "$WIN_GUEST: $(state) $(ip_of)" || echo "$WIN_GUEST: not built" ;;
   ip) ip_of ;;
+  count-guests) count_suite ;;   # names on stdin: how many count toward the cap (for the tests)
   ssh) gssh "$@" ;;
   view) exists && virt-manager --connect "$WIN_URI" --show-domain-console "$WIN_GUEST" >/dev/null 2>&1 & ;;
   *) sed -n '2,10p' "$0"; exit 2 ;;
