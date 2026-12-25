@@ -285,7 +285,11 @@ function avCmd(args) {
   const sub = args[0] || 'status';
   const dir = avDir();
   const pool = process.env.LAB_POOL || 'VMDisks';
-  const disk = () => path.join(poolPath(pool), `${AV}.qcow2`);
+  // On a machine without libvirt (a fresh lab guest, the P4 gate's option (c)): ICESUITE_AV_IMAGE names the hw image
+  // to boot (a readable qcow2) and ICESUITE_AV_DIR the folder for the overlay, instead of the lab pool.
+  const ownImage = process.env.ICESUITE_AV_IMAGE, ownDir = process.env.ICESUITE_AV_DIR;
+  const diskDir = () => ownDir || poolPath(pool);
+  const disk = () => path.join(diskDir(), `${AV}.qcow2`);
   if (sub === 'status') {
     const pid = avPid();
     console.log(`${AV}: ${pid ? `running (pid ${pid}, ssh 127.0.0.1:${AV_PORT})` : 'not running'}; disk ${fs.existsSync(disk()) ? 'present' : 'none'}`);
@@ -303,16 +307,24 @@ function avCmd(args) {
     const n = suiteGuestsRunning();
     if (n >= 3) die(`${n} IceSuite guests already running (cap 3, both URIs; lab-ti-* not counted): shut one down first`);
     fs.mkdirSync(path.join(dir, 'capture'), { recursive: true });
-    const pp = poolPath(pool);
     if (!fs.existsSync(disk())) {
+      let copy;
+      if (ownImage) {
+        if (!ownDir) die('ICESUITE_AV_IMAGE wants ICESUITE_AV_DIR too (the folder for the overlay)', 2);
+        if (!fs.existsSync(ownImage)) die(`no ${ownImage} (ICESUITE_AV_IMAGE)`);
+        fs.mkdirSync(ownDir, { recursive: true });
+        copy = path.resolve(ownImage);
+      } else {
+      const pp = diskDir();
       spaceCheck(6, `creating ${AV} (a user-readable copy of the hw image, about 2.5 GB, and an overlay)`);
       const vol = sh('virsh', ['-q', '-c', 'qemu:///system', 'vol-list', pool]).stdout.split('\n').map((x) => x.trim().split(/\s+/)[0])
         .filter((v) => /^icesuite-img-hw-\d{8}\.qcow2$/.test(v)).sort().pop() || die('no icesuite-img-hw-<date>.qcow2: image build hw first');
       // the system pool's images belong to libvirt-qemu (mode 600): a plain QEMU needs its own readable copy
-      const copy = path.join(pp, vol.replace('icesuite-img-', 'icesuite-session-'));
+      copy = path.join(pp, vol.replace('icesuite-img-', 'icesuite-session-'));
       if (!fs.existsSync(copy)) {
         if (sh('virsh', ['-c', 'qemu:///system', 'vol-download', '--pool', pool, vol, copy]).status !== 0) die(`copying ${vol} failed`);
         fs.chmodSync(copy, 0o444);
+      }
       }
       if (sh('qemu-img', ['create', '-q', '-f', 'qcow2', '-F', 'qcow2', '-b', copy, disk(), '14G']).status !== 0) die('creating the overlay failed');
       const key = fs.readFileSync(process.env.LAB_SSH_KEY || path.join(os.homedir(), '.ssh', 'id_ed25519.pub'), 'utf8').trim();

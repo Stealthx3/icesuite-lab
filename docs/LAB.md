@@ -77,6 +77,9 @@ form that always works, from this checkout, is `node bin/labkit.mjs <command>` (
     means a usage error.
   - With a single host, or a pinned one, only a missing need, an unreachable libvirt or a stopped pool stop it; memory,
     space and the cap are notes on stderr, and `lab up` makes its own checks, so `lab up` behaves as today.
+  - devkit's `lab up` calls it (icesuite-devkit#36, from devkit 1.3.0; a project pinned to 1.2.0 sees no change): it
+    finds `place` in this plug-in's `lab.subcommands` (package.json), runs it before creating a guest, takes `LAB_URI`
+    and `LAB_HOST` from exit 0 and stops on exit 3. devkit also validates machine.json's `lab.hosts` from 1.3.0.
 - The shared Jellyfins' media: `make-media.sh`'s SDR and HDR10 clips, and `make-hdr-media.sh`'s HDR10+ and Dolby Vision
   5 and 8.1 clips (IceFin Player's, all generated). `server provision` builds hdr10plus_tool 1.7.2 and dovi_tool 2.3.1
   from their tags; `server up` makes the clips and rescans.
