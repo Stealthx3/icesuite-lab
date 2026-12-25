@@ -88,7 +88,7 @@ form that always works, from this checkout, is `node bin/labkit.mjs <command>` (
      with its own Jellyfin containers stopped, forward its loopback ports to the server guest: `socat
      TCP-LISTEN:8096,bind=127.0.0.1,fork,reuseaddr TCP:<server>:18096` and `TCP-LISTEN:8097,… TCP:<server>:8096`.
   4. Run its matrix with `ICEFIN_JF_DIR=$HOME/jf-shared`, then stop the forwards and start its own servers again.
-- Windows: `icesuite labkit win build`, `win provision`, `win check`, `win up`, `win down`
+- Windows: `icesuite labkit win build`, `win provision`, `win check`, `win up`, `win down`; files to and from it with `win put LOCAL… GUEST_DIR` and `win get GUEST_PATH… LOCAL_DIR` (scp, recursive, guest paths as `C:/Users/lab/src`; a put makes the guest folder first)
 - Kit: `icesuite labkit hw list` (profiles and their layers), `hw attach GUEST PROFILE [--layer 1|2]`, `hw list GUEST`,
   `hw detach GUEST [PROFILE]`. What hw attached is kept in `~/.local/state/icesuite-lab/hw/<guest>.json`.
 - Scenarios: `icesuite labkit hw play GUEST SCENARIO [--speed N] [--repeat N]` runs `scenarios/<name>.txt` (devices,
