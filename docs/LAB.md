@@ -149,7 +149,7 @@ form that always works, from this checkout, is `node bin/labkit.mjs <command>` (
   reaches, presses each with Enter, and leaves with the target's `arrows.back` (default Escape). `arrows.wake` is a
   first press for a page that focuses nothing until a key is pressed; `arrows.setup` and `teardown` run around the
   walk (the `jellyfin` target switches Jellyfin's web UI to its TV layout). A fresh load of a hash-routed screen is a
-  real reload, and replayed presses wait until the layout's first focus settles. The map moves between controls by
+  real reload, and replayed presses wait until the layout's first focus settles. On a screen that scrolls after focus moves (the target's `arrows.scrolling`, a pattern on the route; `icefin` has `#/livetv`, whose guide scrolls), focus is read after each press only once it, its box and every scroll offset around it stay still (up to `arrows.scroll_settle`, 3 s), so a guide still scrolling can't make a control look skipped. The map moves between controls by
   presses it already knows, reloading only when they don't lead there. Findings: `focus-invisible`, `arrows-skips`
   (a control the arrows never reach, info), `arrows-no-response` (the arrows moved focus nowhere). About 3 to 4
   minutes a screen (each control tried from a reload): give a TV app a 45 to 60 minute budget.
