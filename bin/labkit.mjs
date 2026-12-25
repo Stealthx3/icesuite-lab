@@ -943,7 +943,9 @@ async function harnessCmd(args) {
 // ---- hosts and placement (PLAN 4.1): machine.json lab.hosts, lib/hosts.mjs ------------------------------------
 function machineData() {
   const f = process.env.ICESUITE_MACHINE || path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'icesuite', 'machine.json');
-  try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return {}; }
+  if (!fs.existsSync(f)) return {};   // no file (CI): this machine is the one host
+  try { return JSON.parse(fs.readFileSync(f, 'utf8')); }
+  catch (e) { if (!machineData.warned) console.error(`labkit: warning: ${f.replace(os.homedir(), '~')} is not valid JSON (${e.message}); using this machine as the one host`); machineData.warned = true; return {}; }
 }
 const SSH_OPTS = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5', '-o', 'LogLevel=ERROR'];
 // The IceSuite QEMU: quick (package state and the sink device) or full (qemu/check.sh, local only)

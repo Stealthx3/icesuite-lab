@@ -209,7 +209,7 @@ add one later (about an hour, the owner's steps where sudo is needed):
      "spare": { "uri": "qemu+ssh://USER@HOST/system", "ssh": "USER@HOST", "memoryMb": 32768, "qemuIcesuite": true }
    }
    ```
-5. `icesuite lab hosts`: both rows reachable, the pool running, the QEMU `yes`. Then `icesuite lab place` chooses
+5. `icesuite labkit hosts`: both rows reachable, the pool running, the QEMU `yes`. Then `icesuite labkit place` chooses
    between them, and a project pins one with `LAB_HOST=<name>` in its lab env.
 
 The layer-3 guest (`hw av`) runs on the host it is started on, as a plain QEMU process, so starting it on another
