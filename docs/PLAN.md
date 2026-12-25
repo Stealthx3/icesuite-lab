@@ -34,7 +34,7 @@ build now checks a 40 GB free-space floor first (`lib/space.sh`).
 - [x] **2.3** The server guest up with Jellyfin 12.x for IceTube and the release session's plug-in channel (12.4 on :8096, 10.11 remapped to :18096)
 - [x] **2.4** RomM 5.5.2 and Grimmory v3.6.0 with generated test cartridges and books, set up unattended; all four servers come back after a guest reboot
 - [x] **2.5** `hw play` and the living-room, Deck and desk scenarios (3 Jan). Done 17 Dec: `hw play` with a timeline and `--repeat` replay; the three scenarios pass in full on the layer-3 guest, twice with matching timelines: the living room (4K HDR TV, eARC receiver, DualSense, an IR remote through rc-loopback), the Deck (its panel, Steam's pad, its speakers as an HDA codec) and the desk (SDR monitor, USB keyboard and mouse, USB headphones as a UAC1 headset)
-- [ ] **2.6** Gate: IceFin Player's lab matrix passes against the shared server guest; each standard scenario's timeline matches (3 Jan)
+- [ ] **2.6** Gate: IceFin Player's lab matrix passes against the shared server guest; each standard scenario's timeline matches (3 Jan). Evidence 24 Dec (`docs/gates/P2.md`): IceFin's `app` group 23/23 against the shared Jellyfins (with its HDR10+ and Dolby Vision clips added), the scenarios' timelines matching (2.5); waiting for the owner's acceptance
 
 ## Phase A — Audit pieces for the Phase 2 workspace audit (17–23 Dec)
 - [x] **A.1** `icesuite labkit guests`: every lab guest on both URIs, the 3-guest cap (IceSuite only), guests paused on an error, disks outside the lab pool, pool space; Markdown or JSON in devkit's audit levels
