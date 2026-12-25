@@ -61,14 +61,22 @@ form that always works, from this checkout, is `node bin/labkit.mjs <command>` (
   `server creds --pipe [NAME…]` writes the setup's generated credentials (`{name: {user, password}}`, IceFin Player's
   `creds.json` shape) into a pipe and refuses a terminal or a file; it reads them over ssh, not `lab exec`, whose `lab-run` would
   copy them to the guest's console log. Pipe it straight into the other guest, so nothing shows or stays on the host.
-- Placement (PLAN 4.1, to be built; the interface devkit's `lab up` hook will call):
+- Hosts (PLAN 4.1): `icesuite labkit hosts [--json] [--quick]` lists the lab hosts and checks each: libvirt reachable,
+  the lab pool (`VMDisks`) running and its free space, free memory, the IceSuite guests active against its cap, the
+  IceSuite QEMU (`qemu check`; `--quick` checks only the package and its sink device) and whether it lists a GPU.
+  Exit 1 when a host is unreachable or its pool isn't running. The hosts are machine.json's `lab.hosts` (schema
+  `schemas/hosts.schema.json`); with none, this machine is the one host, `local`, on `lab.uri` (today's case).
+- Placement (PLAN 4.1, the interface devkit's `lab up` hook calls):
   `icesuite labkit place [--project NAME] [--role ROLE] [--ram-mb N] [--disk-gb N] [--needs qemu-icesuite,gpu]`.
-  - It reads the host list (`~/.config/icesuite/machine.json`) and the project's pin (a `LAB_HOST` in its lab env).
-    It picks the host with the most free memory that meets `--needs` and has the room.
-  - stdout is one line, `LAB_URI=<uri> LAB_HOST=<name>`; the reason for the choice goes to stderr.
-  - Exit 0 means placed. Exit 3 means no host fits, with the reason on stderr; `lab up` then stops. Exit 2 means a
-    usage error.
-  - With a single host it prints that host's URI, so `lab up` behaves as today.
+  - It reads the host list and the project's lab env (`LAB_ENV`, default `lab.env`, in the project folder): its pin
+    `LAB_HOST` (or `LAB_HOST` in the environment), and `LAB_RAM_MB` and `LAB_DISK_GB` unless given. It picks the host
+    with the most free memory that meets `--needs`, keeps the host's reserve free (`reserveMb`, default 4096), keeps
+    the pool's free-space floor (`LAB_FREE_FLOOR_GB`, default 40) and is under its guest cap.
+  - stdout is one line, `LAB_URI=<uri> LAB_HOST=<name>`; the reason for the choice, and any host left out, go to stderr.
+  - Exit 0 means placed. Exit 3 means no host fits, with every host's reason on stderr; `lab up` then stops. Exit 2
+    means a usage error.
+  - With a single host, or a pinned one, only a missing need, an unreachable libvirt or a stopped pool stop it; memory,
+    space and the cap are notes on stderr, and `lab up` makes its own checks, so `lab up` behaves as today.
 - The shared Jellyfins' media: `make-media.sh`'s SDR and HDR10 clips, and `make-hdr-media.sh`'s HDR10+ and Dolby Vision
   5 and 8.1 clips (IceFin Player's, all generated). `server provision` builds hdr10plus_tool 1.7.2 and dovi_tool 2.3.1
   from their tags; `server up` makes the clips and rescans.
@@ -159,6 +167,53 @@ form that always works, from this checkout, is `node bin/labkit.mjs <command>` (
 - Kit, layer 3 package: `icesuite labkit qemu build` (the package, in a clean short-lived guest), `qemu install` and
   `qemu remove` (on a host, with sudo), `qemu check`, `qemu status`. The package installs under `/opt/icesuite-qemu`,
   beside the system QEMU, never over it.
+
+## Hosted runners: CI-only jobs
+
+Builds, unit tests and lint run on GitHub's hosted runners through icesuite-release's reusable workflows, not in
+lab guests. They never get devices: no kit profiles, no IceSuite QEMU, no shared servers, no Windows guest. Anything
+that needs one runs in the lab (`icesuite lab matrix`, `harness`, `walk`).
+
+What a project adds, in `.github/workflows/` (pin each workflow by commit SHA, never a branch, as icesuite-release's
+PUBLISHING.md shows; give the job only `contents: read` unless the workflow says it needs more):
+
+- Unit tests and lint: a plain job of its own on `ubuntu-24.04` (this repository's `ci.yml` is one: `npm test`,
+  shellcheck, `kit/check.py`). No reusable workflow is needed for these.
+- A Flatpak app: `uses: Stealthx3/icesuite-release/.github/workflows/flatpak.yml@<sha>` with `manifest`, `app-id`,
+  `runtime`, and `run-tests: true` to run the manifest's tests in the build sandbox; `flatpak-builder-lint` runs by
+  default (`lint-allow` for errors the app accepts). It uploads the OSTree repository and a bundle per arch.
+- A container image: `image.yml` with `image` (and `dockerfile`, `platforms`); it builds and scans with Trivy.
+- A Windows app: `windows.yml` with `app`, `name`, `version`, `build`, `output` and `exe` (`selftest` runs the
+  installed exe once), on `windows-2025`.
+- A Jellyfin plug-in: `jellyfin-plugin.yml` with `project`, `name`, `slug`, `guid` and `version`.
+
+Each workflow's inputs are documented at its top in icesuite-release. A job that needs the lab (a device, a server,
+a real display) stays out of CI and goes in the project's `lab-matrix.json`.
+
+## Adding a host later
+
+Today the lab is one host, this workstation (owner, 24 Dec: the spare PC is the Windows hardware test machine). To
+add one later (about an hour, the owner's steps where sudo is needed):
+
+1. On the new host: libvirt with KVM, the user in the `libvirt` group, the `default` network, and a storage pool named
+   `VMDisks` on its data drive (never libvirt's `default` pool). Copy the base volumes it should run into that pool.
+2. Install the IceSuite QEMU there: copy the package (`~/.local/state/icesuite-lab/qemu/icesuite-qemu_*.deb`) over,
+   then `sudo apt-get install -y ./icesuite-qemu_*.deb`, and run `bash qemu/check.sh` from a checkout there.
+3. From this workstation: an ssh key login to the new host with no prompt, so `virsh -c qemu+ssh://USER@HOST/system
+   version` answers.
+4. In `~/.config/icesuite/machine.json`, add `lab.hosts` with **both** hosts (once `lab.hosts` exists, only the hosts
+   in it are used), for example:
+   ```json
+   "hosts": {
+     "workstation": { "uri": "qemu:///system", "qemuIcesuite": true },
+     "spare": { "uri": "qemu+ssh://USER@HOST/system", "ssh": "USER@HOST", "memoryMb": 32768, "qemuIcesuite": true }
+   }
+   ```
+5. `icesuite lab hosts`: both rows reachable, the pool running, the QEMU `yes`. Then `icesuite lab place` chooses
+   between them, and a project pins one with `LAB_HOST=<name>` in its lab env.
+
+The layer-3 guest (`hw av`) runs on the host it is started on, as a plain QEMU process, so starting it on another
+host means running labkit there.
 
 ## Why the layer-3 guest is not a libvirt guest
 

@@ -53,6 +53,6 @@ build now checks a 40 GB free-space floor first (`lib/space.sh`).
 - [x] **3.3** Gate: the crawler walks IceFin Player and IceRom's web UI to completion; AudioCaps' gates pass through the harness. Evidence 24 Dec (`docs/gates/P3.md`): both walks complete, AudioCaps 1.1.2's gates 3/3 and 7/7; accepted by the owner 24 Dec (the complete IceFin arrows walk added when it runs)
 
 ## Phase 4 — Hosts and 1.0 (11–17 Jan)
-- [ ] **4.1** The host list and placement; hosted runners take CI-only jobs through icesuite-release's workflows
+- [x] **4.1** The host list and placement; hosted runners take CI-only jobs through icesuite-release's workflows. Done 25 Dec: `labkit hosts` and `labkit place` (machine.json `lab.hosts`, `schemas/hosts.schema.json`; with no list, this machine is the one host), the hosted-runner and adding-a-host sections in `docs/LAB.md`; devkit's `lab up` hook that calls `place` is devkit's
 - [ ] **4.2** The second host joins and installs the QEMU package (owner: the host itself)
 - [ ] **4.3** Gate: a guest with the HDMI sink placed on the second host gives the same Virtual AV results as on the workstation; tag 1.0 (owner)
