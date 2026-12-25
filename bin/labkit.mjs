@@ -20,7 +20,7 @@ import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { planPorts, listeningPorts, findServer } from '../lib/ports.mjs';
-import { parseList, findings, toMarkdown, isSuiteGuest, ACTIVE } from '../lib/guests.mjs';
+import { parseList, findings, toMarkdown, isSuiteGuest, suitePatterns, ACTIVE } from '../lib/guests.mjs';
 import * as hw from '../lib/hw.mjs';
 import * as scn from '../lib/scenario.mjs';
 import * as mx from '../lib/matrix.mjs';
@@ -199,7 +199,7 @@ function guestsCmd(args) {
   if (ppath) {
     try { const s = fs.statfsSync(ppath); pool = { name: poolName, path: ppath, freeBytes: s.bavail * s.bsize, sizeBytes: s.blocks * s.bsize }; } catch {}
   }
-  const f = findings(guests, pool, { max });
+  const f = findings(guests, pool, { max, ...suitePatterns(machineData().lab, process.env) });
   if (args.includes('--json')) console.log(JSON.stringify({ findings: f }, null, 1));
   else process.stdout.write(toMarkdown(f).replace(ppath || '\0', `<${poolName}>`));
   // --json is read by `icesuite audit`, which judges the levels itself; plain output exits 1 on a failure
@@ -258,10 +258,11 @@ function poolPath(pool) {
   return (sh('virsh', ['-c', 'qemu:///system', 'pool-dumpxml', pool]).stdout.match(/<path>([^<]+)<\/path>/) || [])[1] || die(`no pool ${pool}`);
 }
 function suiteGuestsRunning() {
+  const pats = suitePatterns(machineData().lab, process.env);
   let n = 0;
   for (const uri of ['qemu:///system', 'qemu:///session']) {
     const l = sh('virsh', ['-c', uri, 'list', '--all']);
-    if (l.status === 0) n += parseList(l.stdout).filter((g) => g.state === 'running' && /^(lab-|argosy-lab-)/.test(g.name) && !g.name.startsWith('lab-ti-')).length;
+    if (l.status === 0) n += parseList(l.stdout).filter((g) => g.state === 'running' && isSuiteGuest(g.name, pats)).length;
   }
   return n;
 }
@@ -301,7 +302,7 @@ function avCmd(args) {
     if (avPid()) { console.log(`hw av: ${AV} already running`); return; }
     if (!fs.existsSync(avQemu)) die(`no IceSuite QEMU at ${avQemu} (docs/LAB.md, "Owner steps")`);
     const n = suiteGuestsRunning();
-    if (n >= 3) die(`${n} IceSuite guests already running (cap 3, both URIs; lab-ti-* not counted): shut one down first`);
+    if (n >= 3) die(`${n} IceSuite guests already running (cap 3, both URIs; IceSuite's guests only, docs/LAB.md): shut one down first`);
     fs.mkdirSync(path.join(dir, 'capture'), { recursive: true });
     const pp = poolPath(pool);
     if (!fs.existsSync(disk())) {
@@ -961,7 +962,7 @@ function probeQemu(h, full) {
 }
 function probeHost(h, { full = false } = {}) {
   const m = machineData();
-  const ignore = [...new Set(['lab-ti-*', 'lab-jobs-*', 'lab-tick-tock-*', ...(m.lab?.maxGuestsIgnore || []), ...String(process.env.LAB_MAX_GUESTS_IGNORE || '').split(/\s+/).filter(Boolean)])];
+  const pats = suitePatterns(m.lab, process.env);
   // a remote host may hang (ssh, DNS): every virsh call gets a time limit and never asks on a terminal
   const uriOf = (u) => (/\+ssh/.test(u) && !/no_tty=/.test(u) ? `${u}${u.includes('?') ? '&' : '?'}no_tty=1` : u);
   const virsh = (u, a) => spawnSync('virsh', ['-c', uriOf(u), ...a], { encoding: 'utf8', timeout: 15000, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -974,7 +975,7 @@ function probeHost(h, { full = false } = {}) {
   let n = 0;
   for (const uri of local ? ['qemu:///system', 'qemu:///session'] : [h.uri]) {
     const l = virsh(uri, ['list', '--all']);
-    if (l.status === 0) n += parseList(l.stdout).filter((g) => ACTIVE.has(g.state) && isSuiteGuest(g.name, { ignore })).length;
+    if (l.status === 0) n += parseList(l.stdout).filter((g) => ACTIVE.has(g.state) && isSuiteGuest(g.name, pats)).length;
   }
   if (local && avPid()) n += 1;
   out.guests = n;
