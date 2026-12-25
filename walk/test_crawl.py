@@ -58,6 +58,38 @@ class SignIn(unittest.TestCase):
         self.assertTrue(all(k in crawl.KEYS for k in crawl.ARROWS.values()))
 
 
+class Settle(unittest.TestCase):
+    """After an arrow press on a scrolling screen, focus is read only once the scroll stops (IceFin's Live TV guide)."""
+    class Page:
+        def __init__(self, href, motions):
+            self.href, self.motions, self.reads = href, list(motions), 0
+        def eval(self, js):
+            if js == crawl.MOTION_JS:
+                self.reads += 1
+                return self.motions.pop(0) if len(self.motions) > 1 else self.motions[0]
+            return self.href
+
+    def walker(self, page, arrows):
+        return crawl.Walker(page, {"name": "a", "start": "#/home", "routes": [["^[^#]*#", "#"]], "arrows": arrows}, "/tmp",
+                            argparse.Namespace(per_kind=3, budget_min=1))
+
+    def test_scrolling_screens(self):
+        w = self.walker(self.Page("qrc:/index.html#/livetv?x=1", ["a"]), {"scrolling": "#/livetv"})
+        self.assertTrue(w.scrolling())
+        w.p.href = "qrc:/index.html#/home"
+        self.assertFalse(w.scrolling())
+        self.assertFalse(self.walker(self.Page("qrc:/i.html#/livetv", ["a"]), {}).scrolling())
+
+    def test_waits_until_still(self):
+        page = self.Page("#/livetv", ["[0,0,10,100]", "[0,0,10,60]", "[0,0,10,20]", "[0,0,10,20]", "[0,0,10,20]"])
+        self.assertTrue(self.walker(page, {"scrolling": "#/livetv"}).motion_settles(timeout=5))
+        self.assertEqual(page.reads, 5)
+
+    def test_gives_up(self):
+        page = self.Page("#/livetv", [str(i) for i in range(1000)])
+        self.assertFalse(self.walker(page, {}).motion_settles(timeout=0.35))
+
+
 class Judged(unittest.TestCase):
     def test_first_matching_rule(self):
         fs = [{"input": "mouse", "kind": "back-fails", "screen": "/rom/:id/ejs", "element": "a", "detail": "Home"},

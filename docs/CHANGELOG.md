@@ -32,3 +32,4 @@
 - Harness: a profile's `machine` (generic kernel, sound cards, modules, packages) and `--profile`; AudioCaps' capture-guest gates in `harness/audiocaps-capture.json` (two ich9 HDA cards, USB Audio, snd-virmidi), all but the sandbox gate.
 - Walk: an app target's relative start is joined after sign-in (IceFin Player's first page is `qrc:`); `icefin` walks to completion by mouse beside IceFin Player; `server creds --pipe` refuses a file too. P3 gate evidence in `docs/gates/P3.md`.
 - Servers: `server map [--json]` (servers by name with host and port) and `server creds --pipe` (the generated credentials piped into another guest, never shown on the host), with the recipe for IceFin Player's matrix against the shared server guest (2.6).
+- Walk: on screens that scroll after focus moves (`arrows.scrolling`; IceFin's `#/livetv`), the arrows walk reads focus only once the scroll has stopped (IceFin's Live TV arrows-skip didn't reproduce: the guide was still scrolling).
