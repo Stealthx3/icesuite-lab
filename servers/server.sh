@@ -19,11 +19,13 @@ PY
 case "${1:-status}" in
   provision)
     sudo DEBIAN_FRONTEND=noninteractive apt-get update -qq
-    sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq podman ffmpeg python3 iproute2 uidmap slirp4netns passt curl mkvtoolnix build-essential >/dev/null
+    sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq podman ffmpeg python3 iproute2 uidmap slirp4netns passt curl mkvtoolnix build-essential pkg-config libfontconfig-dev >/dev/null
     # IceFin Player's HDR10+ and Dolby Vision test clips (make-hdr-media.sh) need quietvoid's open-source tools
     if ! command -v hdr10plus_tool >/dev/null || ! command -v dovi_tool >/dev/null; then
       [ -x "$HOME/.cargo/bin/cargo" ] || curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal >/dev/null
-      "$HOME/.cargo/bin/cargo" install --locked --quiet hdr10plus_tool dovi_tool
+      # not on crates.io: built from their tags, the versions IceFin Player's servers use (its docs/LAB.md)
+      "$HOME/.cargo/bin/cargo" install --locked --quiet --git https://github.com/quietvoid/hdr10plus_tool --tag 1.7.2 hdr10plus_tool
+      "$HOME/.cargo/bin/cargo" install --locked --quiet --git https://github.com/quietvoid/dovi_tool --tag 2.3.1 dovi_tool
       sudo ln -sf "$HOME/.cargo/bin/hdr10plus_tool" "$HOME/.cargo/bin/dovi_tool" /usr/local/bin/
     fi
     sudo loginctl enable-linger "$USER"

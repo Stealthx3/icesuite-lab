@@ -61,6 +61,9 @@ form that always works, from this checkout, is `node bin/labkit.mjs <command>` (
   `server creds --pipe [NAME…]` writes the setup's generated credentials (`{name: {user, password}}`, IceFin Player's
   `creds.json` shape) into a pipe and refuses a terminal or a file; it reads them over ssh, not `lab exec`, whose `lab-run` would
   copy them to the guest's console log. Pipe it straight into the other guest, so nothing shows or stays on the host.
+- The shared Jellyfins' media: `make-media.sh`'s SDR and HDR10 clips, and `make-hdr-media.sh`'s HDR10+ and Dolby Vision
+  5 and 8.1 clips (IceFin Player's, all generated). `server provision` builds hdr10plus_tool 1.7.2 and dovi_tool 2.3.1
+  from their tags; `server up` makes the clips and rescans.
 - IceFin Player's lab matrix against the shared server guest (2.6), run by IceFin's session in its own guest:
   1. `icesuite labkit server up jellyfin@12 jellyfin@10.11`, then `server map` (jf12 on :8096, jf1011 on :18096).
   2. The credentials: `icesuite labkit server creds --pipe jf12 jf1011 | (cd <icefin-player checkout> && scripts/lab.sh
