@@ -108,7 +108,7 @@ class Walker:
     def load(self, url):
         """A fresh load of a screen. Where only the hash differs (a hash-routed app), navigating keeps the document,
         and with it focus and open menus, so it is reloaded."""
-        same_doc = self.p.eval("location.href.split('#')[0]") == url.split("#")[0]
+        same_doc = "#" in url and self.p.eval("location.href.split('#')[0]") == url.split("#")[0]   # a path URL reloads by itself
         self.p.send("Page.navigate", {"url": url})
         if same_doc:
             self.wait(0.3)
