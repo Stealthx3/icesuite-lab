@@ -47,12 +47,12 @@ form that always works, from this checkout, is `node bin/labkit.mjs <command>` (
   `sudo apt-get install -y --reinstall ~/.local/state/icesuite-lab/qemu/icesuite-qemu_*.deb`. Check it with
   `node bin/labkit.mjs qemu check` (or `bash qemu/check.sh`).
 - Remove it: `node bin/labkit.mjs qemu remove`, or directly `sudo apt-get remove -y icesuite-qemu`.
-- The Windows guest's install media (owner, 17 Dec: the 90-day evaluation): download the Windows 11 Enterprise
-  evaluation ISO (64-bit, English) from Microsoft's Evaluation Center and save it, keeping Microsoft's file name
-  (it contains `CLIENTENTERPRISEEVAL`), in the folder of the host's libvirt install-media pool `iso` (its path:
-  `virsh -c qemu:///system pool-dumpxml iso | grep path`). `win build` then finds the newest one there; another name
-  works with `win build --iso FILE`. Sessions never download it. A rebuild is `win destroy`, `win build`,
-  `win provision`, `win check`, and the evaluation needs one every 90 days.
+- The Windows guest's install media (owner, 24 Dec: "Use the ISOs I already have available"): the official Windows 11
+  25H2 ISO already in the host's libvirt install-media pool `iso` (`WIN_RETAIL_ISO`), installed as Windows 11 Pro
+  with Microsoft's generic key: unactivated, no expiry. `WIN_MEDIA=eval` would take Microsoft's 90-day Enterprise
+  evaluation from that folder instead (a file name containing `CLIENTENTERPRISEEVAL`), and `win build --iso FILE`
+  any ISO there. Sessions never download install media. A rebuild is `win destroy`, `win build`, `win provision`,
+  `win check`.
 
 - Tests: `icesuite lab run 'npm test 2>&1 | tail -n 30'`
 - Image: `icesuite labkit image build rust`, then `icesuite labkit image smoke rust` (a fresh guest from the newest rust image runs its smoke check)
@@ -61,6 +61,17 @@ form that always works, from this checkout, is `node bin/labkit.mjs <command>` (
   `server creds --pipe [NAME…]` writes the setup's generated credentials (`{name: {user, password}}`, IceFin Player's
   `creds.json` shape) into a pipe and refuses a terminal or a file; it reads them over ssh, not `lab exec`, whose `lab-run` would
   copy them to the guest's console log. Pipe it straight into the other guest, so nothing shows or stays on the host.
+- Placement (PLAN 4.1, to be built; the interface devkit's `lab up` hook will call):
+  `icesuite labkit place [--project NAME] [--role ROLE] [--ram-mb N] [--disk-gb N] [--needs qemu-icesuite,gpu]`.
+  - It reads the host list (`~/.config/icesuite/machine.json`) and the project's pin (a `LAB_HOST` in its lab env).
+    It picks the host with the most free memory that meets `--needs` and has the room.
+  - stdout is one line, `LAB_URI=<uri> LAB_HOST=<name>`; the reason for the choice goes to stderr.
+  - Exit 0 means placed. Exit 3 means no host fits, with the reason on stderr; `lab up` then stops. Exit 2 means a
+    usage error.
+  - With a single host it prints that host's URI, so `lab up` behaves as today.
+- The shared Jellyfins' media: `make-media.sh`'s SDR and HDR10 clips, and `make-hdr-media.sh`'s HDR10+ and Dolby Vision
+  5 and 8.1 clips (IceFin Player's, all generated). `server provision` builds hdr10plus_tool 1.7.2 and dovi_tool 2.3.1
+  from their tags; `server up` makes the clips and rescans.
 - IceFin Player's lab matrix against the shared server guest (2.6), run by IceFin's session in its own guest:
   1. `icesuite labkit server up jellyfin@12 jellyfin@10.11`, then `server map` (jf12 on :8096, jf1011 on :18096).
   2. The credentials: `icesuite labkit server creds --pipe jf12 jf1011 | (cd <icefin-player checkout> && scripts/lab.sh
@@ -124,6 +135,16 @@ form that always works, from this checkout, is `node bin/labkit.mjs <command>` (
   `WALK_SERVER`, signs in by script, and re-attaches to the app's page after each reload; `--creds` (or
   `WALK_USER` and `WALK_PASSWORD`) is that server's generated sign-in, never printed. Findings a person has judged
   go in `walk/judged.json`.
+- Arrows walk (a TV layout): `--input arrows`, or a target's `"inputs": "mouse,arrows"` (as `icefin`). Where the
+  arrow keys move focus and Tab doesn't, the keyboard walk maps focus from a fresh load of each screen by ArrowUp,
+  Down, Left and Right, as the pad walk does with the D-pad. It checks that focus can be seen on each control it
+  reaches, presses each with Enter, and leaves with the target's `arrows.back` (default Escape). `arrows.wake` is a
+  first press for a page that focuses nothing until a key is pressed; `arrows.setup` and `teardown` run around the
+  walk (the `jellyfin` target switches Jellyfin's web UI to its TV layout). A fresh load of a hash-routed screen is a
+  real reload, and replayed presses wait until the layout's first focus settles. The map moves between controls by
+  presses it already knows, reloading only when they don't lead there. Findings: `focus-invisible`, `arrows-skips`
+  (a control the arrows never reach, info), `arrows-no-response` (the arrows moved focus nowhere). About 3 to 4
+  minutes a screen (each control tried from a reload): give a TV app a 45 to 60 minute budget.
 - Pad walk: `icesuite lab walk TARGET --input pad [--pad xbox-series|8bitdo-pro2|steam-virtual]` drives a real pad
   in the server guest (`kit/pad.py PROFILE --control FIFO`, a uinput family, under a systemd unit) into Chromium
   with a window on Xvfb. A udev rule gives joystick nodes to the walker. From a fresh load of each screen the D-pad
@@ -178,9 +199,9 @@ strace and edid-decode installed (`images/hw.sh`, PLAN 0.8). `hw` names the miss
   Windows 11 needs UEFI with Secure Boot and a TPM 2.0. The guest is made by `windows/win11-dev.sh`, not by
   `lab.sh`: OVMF firmware with Microsoft's enrolled keys, an emulated TPM 2.0 (swtpm), its disk in the lab
   pool, no cloud-init, OpenSSH instead of `lab-run`, and no internal snapshots (libvirt can't take them
-  with UEFI NVRAM): it is reverted by rebuilding from the script. The install disc is Microsoft's Windows 11
-  Enterprise evaluation ISO from the host's read-only install-media pool (90 days, then a rebuild; owner, 17 Dec),
-  or with `WIN_MEDIA=retail` the official Windows 11 ISO, unactivated. It counts toward the 3-guest cap.
+  with UEFI NVRAM): it is reverted by rebuilding from the script. The install disc is the official Windows 11
+  ISO from the host's read-only install-media pool, unactivated (owner, 24 Dec), or with `WIN_MEDIA=eval`
+  Microsoft's 90-day Enterprise evaluation. It counts toward the 3-guest cap.
   The standard change is drafted for the coordinating session (UEFI firmware, external snapshots or revert
   by rebuild, a console feed that isn't `lab-run`).
 

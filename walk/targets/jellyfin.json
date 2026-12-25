@@ -15,5 +15,6 @@
   "done": "#/home"
  },
  "required": ["/web/#/home", "/web/#/details", "/web/#/(movies|tv|music)", "/web/#/search", "/web/#/mypreferencesmenu"],
+ "arrows": {"setup": "localStorage.setItem('layout', 'tv'); location.reload(); true", "teardown": "localStorage.removeItem('layout'); location.reload(); true", "setup_wait": 8},
  "danger_extra": "\\b(sign ?out|forget|disconnect|mark (as )?(un)?played|mark (as )?(un)?watched|dislike|cancel|record|rename|edit (metadata|images|subtitles)|identify|refresh metadata|switch user|change server|select server|add server|quick connect|password|pin|download|sync|dashboard|administration|metadata manager|plugins|play|resume|shuffle|instant mix|cast)\\b"
 }

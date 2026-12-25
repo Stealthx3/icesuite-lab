@@ -73,6 +73,6 @@ Next:
 2. **3.3 gate**: the crawler walks IceFin Player and IceRom's web UI to completion; AudioCaps' gates through the
    harness (build gates now; the capture-guest gates need emulated sound cards: a harness profile on the hw image
    with the kit's layer-3 audio).
-3. **Windows rebuild**: only when the coordinating session says the owner's evaluation ISO is in place.
+3. **Windows guest**: stays as built from the Windows 11 25H2 ISO in the `iso` pool (owner, 24 Dec); no evaluation rebuild.
 All guests off. Lab commands need `SSH_AUTH_SOCK=`. Run the plug-in as `node bin/labkit.mjs …` from the checkout
 with `ICESUITE_DEVKIT=<devkit checkout>`. A PR reported ready counts as merged.
