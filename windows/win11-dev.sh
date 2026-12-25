@@ -29,10 +29,10 @@ gscp() { local ip; ip="$(ip_of)"; scp -q "${SSH_OPTS[@]}" "$1" "$WIN_USER@$ip:$2
 
 # The guests that count toward the cap: IceSuite's own names (lib/guests.mjs SUITE_GUESTS, plus LAB_SUITE_GUESTS),
 # less other projects' guests (OTHER_GUESTS, plus LAB_MAX_GUESTS_IGNORE and machine.json's lab.maxGuestsIgnore).
-suite_patterns() { echo "lab-ice* lab-audiocaps-* lab-displaycaps-* lab-inputcaps-* lab-jfsso-* argosy-lab-* ${LAB_SUITE_GUESTS:-}"; }
+suite_patterns() { echo "lab-ice* lab-audiocaps-* lab-displaycaps-* lab-inputcaps-* lab-jfsso-* themeable-* argosy-lab-* ${LAB_SUITE_GUESTS:-}"; }
 ignore_patterns() {
   local m="${XDG_CONFIG_HOME:-$HOME/.config}/icesuite/machine.json"
-  echo "lab-ti-* lab-jobs-* lab-tick-tock-* lab-th-* lab-altered-* ${LAB_MAX_GUESTS_IGNORE:-}"
+  echo "lab-ti-* lab-jobs-* lab-tick-tock-* lab-th-* lab-altered-* lab-hookfix-* ${LAB_MAX_GUESTS_IGNORE:-}"
   [ -r "$m" ] && python3 -c 'import json,sys; print(" ".join(json.load(open(sys.argv[1])).get("lab", {}).get("maxGuestsIgnore", [])))' "$m" 2>/dev/null || true
 }
 count_suite() { # names on stdin -> how many count (the Windows guest itself never does)

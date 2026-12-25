@@ -6,18 +6,18 @@ import { isSuiteGuest, suitePatterns, parseList, findings } from '../lib/guests.
 
 test('suite guests: IceSuite\'s own names only, so other projects\' guests never count', () => {
   for (const n of ['lab-icefin-main', 'lab-icebreaker-main', 'lab-icesuite-lab-server', 'lab-icetheme-qt', 'lab-audiocaps-capture',
-    'lab-displaycaps-snap', 'lab-inputcaps-main', 'lab-jfsso-main', 'argosy-lab-fedora-kde']) assert.equal(isSuiteGuest(n), true, n);
+    'lab-displaycaps-snap', 'lab-inputcaps-main', 'lab-jfsso-main', 'themeable-lab', 'argosy-lab-fedora-kde']) assert.equal(isSuiteGuest(n), true, n);
   for (const n of ['lab-ti-tape-win11', 'lab-jobs-pipeline-browser', 'lab-tick-tock-deck', 'lab-th-web-framework-main',
-    'lab-altered-universe-main', 'lab-newproject-main', 'themeable-lab', 'winxp']) assert.equal(isSuiteGuest(n), false, n);
+    'lab-altered-universe-main', 'lab-hookfix-test-main', 'lab-newproject-main', 'winxp']) assert.equal(isSuiteGuest(n), false, n);
 });
 
 test('the environment and machine.json add names and ignores', () => {
-  const p = suitePatterns({ maxGuestsIgnore: ['lab-icetube-p3'] }, { LAB_SUITE_GUESTS: 'lab-hookfix-*', LAB_MAX_GUESTS_IGNORE: 'lab-icearchive-*' });
-  assert.equal(isSuiteGuest('lab-hookfix-test-main', p), true);
+  const p = suitePatterns({ maxGuestsIgnore: ['lab-icetube-p3'] }, { LAB_SUITE_GUESTS: 'lab-zz-*', LAB_MAX_GUESTS_IGNORE: 'lab-icearchive-*' });
+  assert.equal(isSuiteGuest('lab-zz-main', p), true);
   assert.equal(isSuiteGuest('lab-icetube-p3', p), false);
   assert.equal(isSuiteGuest('lab-icearchive-main', p), false);
   assert.equal(isSuiteGuest('lab-icetube-main', p), true);
-  assert.deepEqual(suitePatterns(undefined, {}).include.length, 6);
+  assert.deepEqual(suitePatterns(undefined, {}).include.length, 7);
 });
 
 test('parseList reads virsh list --all', () => {
@@ -55,7 +55,7 @@ test('the Windows guest counts IceSuite guests only: other projects\' guests and
     env: { ...process.env, XDG_CONFIG_HOME: '/nonexistent', LAB_MAX_GUESTS_IGNORE: ignore ?? '' },
   }).stdout.trim();
   const names = ['lab-icefin-main', 'lab-ti-tape-win11', 'lab-jobs-pipeline-browser', 'lab-tick-tock-main', 'lab-th-web-framework-main',
-    'lab-altered-universe-main', 'lab-audiocaps-main', 'argosy-lab-main', 'lab-icesuite-lab-win11dev', 'lab-newproject-main', 'not-a-lab-guest'];
-  assert.equal(count(names), '3');                                  // icefin, audiocaps, argosy (never itself)
-  assert.equal(count(names, 'lab-audiocaps-*'), '2');
+    'lab-altered-universe-main', 'lab-audiocaps-main', 'themeable-lab', 'lab-hookfix-test-main', 'argosy-lab-main', 'lab-icesuite-lab-win11dev', 'lab-newproject-main', 'not-a-lab-guest'];
+  assert.equal(count(names), '4');                                  // icefin, audiocaps, themeable, argosy (never itself)
+  assert.equal(count(names, 'lab-audiocaps-*'), '3');
 });

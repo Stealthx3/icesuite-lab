@@ -36,15 +36,16 @@ names only, so a new project's guests never count by accident (`lib/guests.mjs`,
 | `lab-ice*` | IceFin, IceBreaker, IceTube, IceArchive, IceCaps, IceReport, IceTheme, every `icesuite-*` repository |
 | `lab-audiocaps-*`, `lab-displaycaps-*`, `lab-inputcaps-*` | the foundational libraries |
 | `lab-jfsso-*` | the Jellyfin SSO server |
+| `themeable-*` | IceRom (romm-themeable): `themeable-lab` |
 | `argosy-lab-*` | Argosy's test desktops, on `qemu:///session` (owner, 17 Dec) |
 
 Never counted, even if a name above matched: `lab-ti-*`, `lab-jobs-*`, `lab-tick-tock-*`, `lab-th-*` (New Dawn),
-`lab-altered-*` (Altered Universe). `LAB_SUITE_GUESTS` adds IceSuite names and `LAB_MAX_GUESTS_IGNORE` or
+`lab-altered-*` (Altered Universe), `lab-hookfix-*` (a hooks test). `LAB_SUITE_GUESTS` adds IceSuite names and `LAB_MAX_GUESTS_IGNORE` or
 machine.json's `lab.maxGuestsIgnore` adds ignores (space-separated globs).
 
 devkit's `lab up` counts every `lab-*` guest on its own URI less `lab.maxGuestsIgnore`, and doesn't see
-`argosy-lab-*`. For it to agree with labkit, machine.json needs one line (sitting-queue row 68):
-`"maxGuestsIgnore": ["lab-ti-*", "lab-jobs-*", "lab-tick-tock-*", "lab-th-*", "lab-altered-*"]`.
+`argosy-lab-*` or `themeable-lab`. For it to agree with labkit, machine.json needs one line (sitting-queue row 68):
+`"maxGuestsIgnore": ["lab-ti-*", "lab-jobs-*", "lab-tick-tock-*", "lab-th-*", "lab-altered-*", "lab-hookfix-*"]`.
 
 ## Provisioning
 
