@@ -26,7 +26,7 @@ build now checks a 40 GB free-space floor first (`lib/space.sh`).
 - [x] **W.2** Toolchains script: MSVC (Build Tools), Qt 6 for MSVC, JDK 21 and Gradle, Rust's MSVC target, .NET 10 and 9
 - [x] **W.3** The UEFI/TPM change to the VM Lab Standard drafted for the coordinating session; interim host exception in `docs/LAB.md`
 - [x] **W.4** The guest built and provisioned from the scripts (17 Dec; 28 GiB of its 80 GB thin disk)
-- [ ] **W.5** Gate: the guest is built from a script; each toolchain builds a hello-world; its licence state is recorded (unactivated, no expiry). Passed 17 Dec, waiting for the owner's acceptance
+- [x] **W.5** Gate: the guest is built from a script; each toolchain builds a hello-world; its licence state is recorded (unactivated, no expiry). Passed 17 Dec; accepted by the owner 18 Dec
 
 ## Phase 2 — Servers first, then scenarios (17 Dec – 3 Jan)
 - [x] **2.1** The shared server guest's scripts: Jellyfin 12.4 and 10.11 in rootless podman, seeded test media, plug-ins (copied from IceFin Player)
@@ -50,7 +50,7 @@ build now checks a 40 GB free-space floor first (`lib/space.sh`).
 ## Phase 3 — Walk, harness, matrix (4–10 Jan)
 - [x] **3.1** The QA crawler generalized from IceFin Player's walker. Started 17 Dec: `walk/crawl.py` and `icesuite lab walk` (mouse and keyboard, screenshots, findings, judged rules); IceRom's web UI (RomM 5.5) walks to completion by both. Then app targets (sign-in steps, `--cdp` start from the app's page, menus; `jellyfin` walks to completion by mouse and keys; `icefin` target written, #21) and the pad walk (`kit/pad.py --control`, `--input pad`, `server kernel`, #22); done 24 Dec: `icefin` walks to completion by mouse beside IceFin Player in its guest (10 screens; Tab doesn't drive its TV layout, the SDL pad walk is a follow-up)
 - [x] **3.2** The library harness from AudioCaps' gates; `icesuite lab matrix`. Started 17 Dec: `icesuite lab matrix` (lab-matrix.json, device locks, summaries) and `icesuite lab harness` (a commit in a clean guest from a base image; AudioCaps' build gates pass 3/3). Done 24 Dec: a profile's `machine` (generic kernel, emulated HDA and USB Audio cards, modules); AudioCaps' capture-guest gates pass 7/7 at 1.1.2 (`harness/audiocaps-capture.json`); its sandbox gate stays in its own guests (the Snap half needs Ubuntu)
-- [ ] **3.3** Gate: the crawler walks IceFin Player and IceRom's web UI to completion; AudioCaps' gates pass through the harness. Evidence 24 Dec (`docs/gates/P3.md`): both walks complete, AudioCaps 1.1.2's gates 3/3 and 7/7; waiting for the owner's acceptance
+- [x] **3.3** Gate: the crawler walks IceFin Player and IceRom's web UI to completion; AudioCaps' gates pass through the harness. Evidence 24 Dec (`docs/gates/P3.md`): both walks complete, AudioCaps 1.1.2's gates 3/3 and 7/7; accepted by the owner 24 Dec (the complete IceFin arrows walk added when it runs)
 
 ## Phase 4 — Hosts and 1.0 (11–17 Jan)
 - [ ] **4.1** The host list and placement; hosted runners take CI-only jobs through icesuite-release's workflows

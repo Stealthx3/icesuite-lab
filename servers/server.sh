@@ -19,7 +19,13 @@ PY
 case "${1:-status}" in
   provision)
     sudo DEBIAN_FRONTEND=noninteractive apt-get update -qq
-    sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq podman ffmpeg python3 iproute2 uidmap slirp4netns passt curl >/dev/null
+    sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq podman ffmpeg python3 iproute2 uidmap slirp4netns passt curl mkvtoolnix build-essential >/dev/null
+    # IceFin Player's HDR10+ and Dolby Vision test clips (make-hdr-media.sh) need quietvoid's open-source tools
+    if ! command -v hdr10plus_tool >/dev/null || ! command -v dovi_tool >/dev/null; then
+      [ -x "$HOME/.cargo/bin/cargo" ] || curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal >/dev/null
+      "$HOME/.cargo/bin/cargo" install --locked --quiet hdr10plus_tool dovi_tool
+      sudo ln -sf "$HOME/.cargo/bin/hdr10plus_tool" "$HOME/.cargo/bin/dovi_tool" /usr/local/bin/
+    fi
     sudo loginctl enable-linger "$USER"
     # bring containers back after a reboot: podman-restart starts those with --restart=always (not unless-stopped)
     XDG_RUNTIME_DIR="/run/user/$(id -u)" systemctl --user enable podman-restart.service >/dev/null 2>&1 || true
@@ -28,6 +34,11 @@ case "${1:-status}" in
     cfg="${2:?resolved servers json}"; shift 2
     mkdir -p "$J"
     "$here/jellyfin/make-media.sh" "$J/media"
+    if command -v hdr10plus_tool >/dev/null && command -v dovi_tool >/dev/null; then
+      "$here/jellyfin/make-hdr-media.sh" "$J/media"   # HDR10+ and Dolby Vision clips, as IceFin Player's servers have
+    else
+      echo "server: no HDR10+ or Dolby Vision clips (run server provision for hdr10plus_tool and dovi_tool)" >&2
+    fi
     jf=()
     while read -r id n img port kind; do
       if [ "$kind" != jellyfin ]; then "$here/$kind/up.sh" "$n" "$img" "$port" "$id"; continue; fi

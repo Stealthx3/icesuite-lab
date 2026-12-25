@@ -47,12 +47,12 @@ form that always works, from this checkout, is `node bin/labkit.mjs <command>` (
   `sudo apt-get install -y --reinstall ~/.local/state/icesuite-lab/qemu/icesuite-qemu_*.deb`. Check it with
   `node bin/labkit.mjs qemu check` (or `bash qemu/check.sh`).
 - Remove it: `node bin/labkit.mjs qemu remove`, or directly `sudo apt-get remove -y icesuite-qemu`.
-- The Windows guest's install media (owner, 17 Dec: the 90-day evaluation): download the Windows 11 Enterprise
-  evaluation ISO (64-bit, English) from Microsoft's Evaluation Center and save it, keeping Microsoft's file name
-  (it contains `CLIENTENTERPRISEEVAL`), in the folder of the host's libvirt install-media pool `iso` (its path:
-  `virsh -c qemu:///system pool-dumpxml iso | grep path`). `win build` then finds the newest one there; another name
-  works with `win build --iso FILE`. Sessions never download it. A rebuild is `win destroy`, `win build`,
-  `win provision`, `win check`, and the evaluation needs one every 90 days.
+- The Windows guest's install media (owner, 24 Dec: "Use the ISOs I already have available"): the official Windows 11
+  25H2 ISO already in the host's libvirt install-media pool `iso` (`WIN_RETAIL_ISO`), installed as Windows 11 Pro
+  with Microsoft's generic key: unactivated, no expiry. `WIN_MEDIA=eval` would take Microsoft's 90-day Enterprise
+  evaluation from that folder instead (a file name containing `CLIENTENTERPRISEEVAL`), and `win build --iso FILE`
+  any ISO there. Sessions never download install media. A rebuild is `win destroy`, `win build`, `win provision`,
+  `win check`.
 
 - Tests: `icesuite lab run 'npm test 2>&1 | tail -n 30'`
 - Image: `icesuite labkit image build rust`, then `icesuite labkit image smoke rust` (a fresh guest from the newest rust image runs its smoke check)
@@ -188,9 +188,9 @@ strace and edid-decode installed (`images/hw.sh`, PLAN 0.8). `hw` names the miss
   Windows 11 needs UEFI with Secure Boot and a TPM 2.0. The guest is made by `windows/win11-dev.sh`, not by
   `lab.sh`: OVMF firmware with Microsoft's enrolled keys, an emulated TPM 2.0 (swtpm), its disk in the lab
   pool, no cloud-init, OpenSSH instead of `lab-run`, and no internal snapshots (libvirt can't take them
-  with UEFI NVRAM): it is reverted by rebuilding from the script. The install disc is Microsoft's Windows 11
-  Enterprise evaluation ISO from the host's read-only install-media pool (90 days, then a rebuild; owner, 17 Dec),
-  or with `WIN_MEDIA=retail` the official Windows 11 ISO, unactivated. It counts toward the 3-guest cap.
+  with UEFI NVRAM): it is reverted by rebuilding from the script. The install disc is the official Windows 11
+  ISO from the host's read-only install-media pool, unactivated (owner, 24 Dec), or with `WIN_MEDIA=eval`
+  Microsoft's 90-day Enterprise evaluation. It counts toward the 3-guest cap.
   The standard change is drafted for the coordinating session (UEFI firmware, external snapshots or revert
   by rebuild, a console feed that isn't `lab-run`).
 
