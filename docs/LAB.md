@@ -95,6 +95,9 @@ form that always works, from this checkout, is `node bin/labkit.mjs <command>` (
     means a usage error.
   - With a single host, or a pinned one, only a missing need, an unreachable libvirt or a stopped pool stop it; memory,
     space and the cap are notes on stderr, and `lab up` makes its own checks, so `lab up` behaves as today.
+  - devkit's `lab up` calls it (icesuite-devkit#36, from devkit 1.3.0; a project pinned to 1.2.0 sees no change): it
+    finds `place` in this plug-in's `lab.subcommands` (package.json), runs it before creating a guest, takes `LAB_URI`
+    and `LAB_HOST` from exit 0 and stops on exit 3. devkit also validates machine.json's `lab.hosts` from 1.3.0.
 - The shared Jellyfins' media: `make-media.sh`'s SDR and HDR10 clips, and `make-hdr-media.sh`'s HDR10+ and Dolby Vision
   5 and 8.1 clips (IceFin Player's, all generated). `server provision` builds hdr10plus_tool 1.7.2 and dovi_tool 2.3.1
   from their tags; `server up` makes the clips and rescans.
@@ -106,7 +109,7 @@ form that always works, from this checkout, is `node bin/labkit.mjs <command>` (
      with its own Jellyfin containers stopped, forward its loopback ports to the server guest: `socat
      TCP-LISTEN:8096,bind=127.0.0.1,fork,reuseaddr TCP:<server>:18096` and `TCP-LISTEN:8097,… TCP:<server>:8096`.
   4. Run its matrix with `ICEFIN_JF_DIR=$HOME/jf-shared`, then stop the forwards and start its own servers again.
-- Windows: `icesuite labkit win build`, `win provision`, `win check`, `win up`, `win down`; files to and from it with `win put LOCAL… GUEST_DIR` and `win get GUEST_PATH… LOCAL_DIR` (scp, recursive, guest paths as `C:/Users/lab/src`; a put makes the guest folder first)
+- Windows: `icesuite labkit win build`, `win provision`, `win check`, `win up`, `win down`; files to and from it with `win put LOCAL… GUEST_DIR` and `win get GUEST_PATH… LOCAL_DIR` (scp, recursive, guest paths as `C:/Users/lab/src`, spaces allowed; a put makes the guest folder first, and a folder goes inside it: `win put src C:/x` gives `C:/x/src`). Tested 25 Dec: a file and a tree each way, byte-identical
 - Kit: `icesuite labkit hw list` (profiles and their layers), `hw attach GUEST PROFILE [--layer 1|2]`, `hw list GUEST`,
   `hw detach GUEST [PROFILE]`. What hw attached is kept in `~/.local/state/icesuite-lab/hw/<guest>.json`.
 - Scenarios: `icesuite labkit hw play GUEST SCENARIO [--speed N] [--repeat N]` runs `scenarios/<name>.txt` (devices,
@@ -182,6 +185,11 @@ form that always works, from this checkout, is `node bin/labkit.mjs <command>` (
   Player reads the pad through SDL, not the Gamepad API: its pad walk runs beside the app in its guest. The server guest needs Debian's generic kernel for uinput: `icesuite lab server kernel` moves it
   there once (one reboot; the servers come back on their own). uhid pads (DualSense, Switch Pro) take no presses
   yet.
+- The P4 gate, option (c): `qemu/fresh-guest.sh [--keep]` makes a fresh guest from the newest hw image, installs the
+  built package there, runs `qemu check`, then `hw av up` and `hw sinks` inside it (nested), and brings the rows back to
+  `~/.local/state/icesuite-lab/gate/p4-fresh-<time>/`; `node qemu/compare-sinks.mjs A.json B.json` compares two
+  `hw sinks` runs row by row. `hw av` runs on a machine without libvirt with `ICESUITE_AV_IMAGE` (a readable hw image)
+  and `ICESUITE_AV_DIR` (the folder for its overlay). Evidence in `docs/gates/P4.md`.
 - Kit, layer 3 package: `icesuite labkit qemu build` (the package, in a clean short-lived guest), `qemu install` and
   `qemu remove` (on a host, with sudo), `qemu check`, `qemu status`. The package installs under `/opt/icesuite-qemu`,
   beside the system QEMU, never over it.
