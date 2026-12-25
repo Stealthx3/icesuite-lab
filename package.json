@@ -34,7 +34,9 @@
         "qemu",
         "walk",
         "matrix",
-        "harness"
+        "harness",
+        "hosts",
+        "place"
       ]
     },
     "audit": "bin/labkit.mjs guests --json",
