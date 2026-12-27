@@ -19,7 +19,7 @@ These ai-assets standards apply, vendored under `docs/standards/`:
 
 - **No dependencies.** Node 22+ built-in modules; shell scripts are bash; guest-side scripts may use what the guest installs.
 - **Lab.** Build and test only in lab guests (`icesuite lab`, `icesuite labkit`). Disks in the `VMDisks` pool, never `default`.
-  At most 3 IceSuite guests at once (both URIs; lab-ti-* not counted). Shut guests down after each work unit.
+  At most 3 IceSuite guests at once (both URIs; counted by IceSuite names only; lab-ti-*, lab-jobs-*, lab-tick-tock-*, lab-th-*, lab-altered-* and lab-hookfix-* are not counted). Shut guests down after each work unit.
 - **Never touch** libvirt domains, networks, pools or volumes this project didn't create; never write to a `lab-base-*` volume;
   never touch another project's Windows guests (`lab-ti-tape-win*`). Copy and compare other projects' files, never move them.
 - **Nothing machine-specific or personal** in the repository: placeholders in docs, `icesuite pii scan` before every push.
