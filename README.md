@@ -25,7 +25,11 @@ every IceSuite project is built and tested.
 - **The Windows 11 development guest**: UEFI, Secure Boot and a TPM 2.0, installed unattended, with MSVC, Qt 6, a JDK and Gradle, Rust's MSVC target and .NET, driven from the Linux host over SSH.
 - **Shared test servers**: Jellyfin 12.x and 10.11, RomM and Grimmory in one server guest per host, set up unattended with generated test media, ROMs and books, with port checks, remapping and one address map.
 - **Lab audit**: the guest cap, paused guests, disks outside the lab pool and pool space, for the suite's workspace audit.
-- Coming in 1.0: the virtual hardware kit (displays, audio sinks and controllers as data), the IceSuite QEMU package, the QA crawler and the library harness. See [docs/PLAN.md](docs/PLAN.md).
+- **The virtual hardware kit**: displays (EDIDs), HDMI sinks (ELDs), controllers and IR remotes as profiles, attached to a guest at three layers, with scenario files (`hw play`) for the living room, the Deck and the desk.
+- **The IceSuite QEMU**: a Debian package under `/opt/icesuite-qemu`, beside the system QEMU, with the HDMI sink device (`qemu install`, `qemu check`).
+- **The QA crawler**: walks a web UI or an app's embedded Chromium by mouse, keys, TV arrow keys and a real pad, with screenshots and a report.
+- **The library harness and lab matrix**: a library's gates on a commit in a clean guest; a project's grouped lab tests with shared-device locks.
+- **Hosts and placement**: `hosts` checks each lab host and `place` picks one for a new guest, for devkit's `lab up`.
 
 ## Use
 

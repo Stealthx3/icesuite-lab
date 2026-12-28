@@ -1,6 +1,6 @@
 {
   "name": "icesuite-lab",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "IceSuite's virtual lab as an icesuite-devkit plug-in: base images, the Windows development guest, test servers with port remapping, the virtual hardware kit, the IceSuite QEMU, the QA crawler and the library harness.",
   "license": "MIT",
   "author": "Stealthx3",

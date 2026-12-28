@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## [Unreleased]
+
+## [1.0.0] - 2026-12-27
+
+The first release: IceSuite's shared test lab as an icesuite-devkit plug-in. All four phase gates passed and were accepted by the owner (P0 and P1 17 Dec, P2 and P3 24 Dec, P4 27 Dec; evidence in `docs/gates/`).
 
 - Scaffold: devkit 1.1.0 plug-in (`icesuite labkit`), VM Lab Standard v1.4, decision log, replanned PLAN.
 - Base images: build scripts for the Rust, Qt, Kotlin, .NET and web images, flattened into dated volumes.
