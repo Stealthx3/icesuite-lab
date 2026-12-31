@@ -5,7 +5,7 @@
 //
 //   icesuite labkit server provision|up [id…]|down [id…]|status|ports|map [--json]|url ID|creds --pipe [NAME…]|reset [id…]|kernel [--port ID=PORT]
 //   icesuite labkit image list | build KIND | smoke KIND [VOLUME]
-//   icesuite labkit win build|up|down|check|status|autologon
+//   icesuite labkit win build|up|down|check|status|autologon|usb|desktop
 //   icesuite labkit guests [--json] [--max 3]
 //   icesuite labkit qemu build | install [DEB] | remove | check | status
 //   icesuite labkit hw list [GUEST] | attach GUEST PROFILE [--layer 1|2] | detach GUEST [PROFILE]   (--uri URI)

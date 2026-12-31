@@ -9,6 +9,8 @@
 #        windows/win11-dev.sh up|down|status|ip|ssh [CMD]|view
 #        windows/win11-dev.sh put LOCAL... GUEST_DIR | get GUEST_PATH... LOCAL_DIR   scp, recursive (C:/x/y paths)
 #        windows/win11-dev.sh autologon on|off|status   Windows signs the lab account in at every start (docs/LAB.md)
+#        windows/win11-dev.sh desktop [--timeout SECONDS] CMD   run CMD in the signed-in desktop session
+#        windows/win11-dev.sh usb attach HOST:PORT | usb detach   a USB device another lab guest offers with usbredirect
 #        windows/win11-dev.sh destroy    remove the guest, its disk, NVRAM and TPM state (revert by rebuild)
 # Host exception to VM Lab Standard v1.4 (docs/LAB.md): UEFI + Secure Boot + TPM 2.0, no cloud-init, no
 # internal snapshots. It counts as one of the IceSuite guests; shut it down after each work unit.
@@ -71,6 +73,76 @@ cmd_autologon() {
   else
     autologon_ssh "$action" </dev/null
   fi
+}
+
+# desktop [--timeout SECONDS] CMD: PowerShell like `ssh CMD`, but in the lab account's signed-in session, which has a
+# desktop (windows/desktop.ps1). The command travels as base64, so its quotes and dollar signs need no care.
+cmd_desktop() {
+  local secs=600 ip cmd
+  [ "${1:-}" != --timeout ] || { secs="${2:-}"; shift 2 || true; }
+  [[ "$secs" =~ ^[1-9][0-9]{0,4}$ ]] && [ $# -ge 1 ] && [ -n "$*" ] || { echo "usage: desktop [--timeout SECONDS] CMD" >&2; exit 2; }
+  cmd="$(printf '%s' "$*" | base64 -w0)"
+  (( ${#cmd} <= 24000 )) || die "the command is too long for one line: put a script in the guest and run that"
+  [ "$(state)" = running ] || die "$WIN_GUEST is not running: run up first"
+  ip="$(ip_of)"; [ -n "$ip" ] || die "no address yet"
+  gssh 'New-Item -ItemType Directory -Force C:\icesuite-lab | Out-Null' </dev/null
+  gscp "$ROOT/windows/desktop.ps1" 'C:/icesuite-lab/desktop.ps1'
+  gssh "Set-ExecutionPolicy -Scope Process Bypass -Force; & 'C:/icesuite-lab/desktop.ps1' '$WIN_USER' '$WIN_HOSTNAME' $secs '$cmd'; exit \$LASTEXITCODE" </dev/null
+}
+
+# usb attach HOST:PORT | usb detach: a USB device another lab guest offers with usbredirect, live only (--live), so the
+# saved definition never changes. QEMU connects outwards; no port opens on the host.
+usb_attached() { # HOST PORT of each device attached this way (the guest's SPICE redirection is not one)
+  V dumpxml "$WIN_GUEST" | python3 -c '
+import sys, xml.etree.ElementTree as ET
+for d in ET.parse(sys.stdin).iterfind("devices/redirdev[@type=\"tcp\"]"):
+    s = d.find("source"); print(s.get("host"), s.get("service"))'
+}
+in_lab_net() { # in_lab_net ADDRESS: a guest's address on WIN_NET, not the host's own
+  V net-dumpxml "$WIN_NET" | python3 -c '
+import ipaddress, sys, xml.etree.ElementTree as ET
+a = ipaddress.ip_address(sys.argv[1])
+for ip in ET.parse(sys.stdin).iterfind("ip"):
+    n = ipaddress.ip_interface(ip.get("address") + "/" + (ip.get("netmask") or ip.get("prefix") or "32"))
+    if a in n.network and a not in (n.ip, n.network.network_address, n.network.broadcast_address): sys.exit(0)
+sys.exit(1)' "$1" 2>/dev/null
+}
+usb_device() { # usb_device attach|detach HOST PORT; virsh finds the device to detach by the same XML
+  local f rc=0; f="$(mktemp)"
+  printf "<redirdev bus='usb' type='tcp'>\n  <source mode='connect' host='%s' service='%s'/>\n  <protocol type='raw'/>\n</redirdev>\n" "$2" "$3" > "$f"
+  LC_ALL=C V "$1-device" "$WIN_GUEST" "$f" --live 2>&1 || rc=$?
+  rm -f "$f"; return "$rc"
+}
+usb_attach() {
+  local host="${1%:*}" port="${1##*:}" now out
+  [[ "$1" =~ ^[0-9]+(\.[0-9]+){3}:[1-9][0-9]{0,4}$ ]] && (( port <= 65535 )) || { echo "usage: usb attach HOST:PORT (an IPv4 address on the lab's network)" >&2; exit 2; }
+  in_lab_net "$host" || die "refused: $host is not a guest's address on the lab's network ($WIN_NET)"
+  [ "$(state)" = running ] || die "$WIN_GUEST is not running: run up first"
+  now="$(usb_attached)"; [ -z "$now" ] || die "refused: ${now/ /:} is attached already; run usb detach first"
+  if ! out="$(usb_device attach "$host" "$port")"; then
+    case "$out" in
+      *"Connection refused"*) die "connection refused: nothing offers a device on $host:$port. usbredirect ends with each connection, so start it again in that guest before every attach" ;;
+      *) die "attach failed: $out" ;;
+    esac
+  fi
+  [ "$(usb_attached)" = "$host $port" ] || die "virsh reported success, but the running guest shows no device from $host:$port"
+  say "attached the USB device from $host:$port (Windows lists it within about 10 seconds; gone after usb detach or down)"
+}
+usb_detach() {
+  local host port out
+  [ "$(state)" = running ] || { say "not running, so no USB device is attached"; return 0; }
+  read -r host port <<< "$(usb_attached)"
+  [ -n "$host" ] || { say "no USB device attached"; return 0; }
+  out="$(usb_device detach "$host" "$port")" || die "detach failed: $out"
+  for _ in $(seq 20); do [ -n "$(usb_attached)" ] || { say "detached the USB device from $host:$port"; return 0; }; sleep 0.5; done
+  die "the USB device from $host:$port is still attached after 10 s"
+}
+cmd_usb() {
+  case "$#:${1:-}" in
+    2:attach) usb_attach "$2" ;;
+    1:detach) usb_detach ;;
+    *) echo "usage: usb attach HOST:PORT | usb detach" >&2; exit 2 ;;
+  esac
 }
 
 # The guests that count toward the cap: IceSuite's own names (lib/guests.mjs SUITE_GUESTS, plus LAB_SUITE_GUESTS),
@@ -219,6 +291,7 @@ cmd_up() {
 cmd_down() {
   exists || return 0
   [ "$(state)" = "shut off" ] && { say "already shut off"; return; }
+  [ "$(state)" != running ] || (usb_detach) || say "going on with the shutdown; the USB device goes with it"
   # Windows often ignores the ACPI power button with a user logged on: ask it over SSH first
   probe 'shutdown /s /t 0 /f /d p:0:0' >/dev/null 2>&1 || V shutdown "$WIN_GUEST" >/dev/null
   for _ in $(seq 60); do [ "$(state)" = "shut off" ] && { say "shut off"; return; }; sleep 5; done
@@ -254,8 +327,10 @@ main() {
     put) cmd_put "$@" ;;
     get) cmd_get "$@" ;;
     autologon) cmd_autologon "$@" ;;
+    usb) cmd_usb "$@" ;;
+    desktop) cmd_desktop "$@" ;;
     view) exists && virt-manager --connect "$WIN_URI" --show-domain-console "$WIN_GUEST" >/dev/null 2>&1 & ;;
-    *) sed -n '2,12p' "$0"; exit 2 ;;
+    *) sed -n '2,14p' "$0"; exit 2 ;;
   esac
 }
 main "$@"; exit
