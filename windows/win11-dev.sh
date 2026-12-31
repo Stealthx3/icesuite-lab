@@ -285,7 +285,7 @@ cmd_up() {
   exists || die "$WIN_GUEST does not exist: run build"
   [ "$(state)" = running ] && { say "running at $(ip_of)"; return; }
   check_cap; V start "$WIN_GUEST" >/dev/null
-  wait_for 600 "SSH on the guest" gssh 'exit 0'; say "running at $(ip_of)"
+  wait_for 600 "SSH on the guest" probe 'exit 0'; say "running at $(ip_of)"
 }
 
 cmd_down() {

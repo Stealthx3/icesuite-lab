@@ -4,6 +4,7 @@
 
 - Windows: `win autologon on|off|status`: Windows' own automatic sign-in for the guest's lab account, for live tests that need a signed-in desktop; the password goes over SSH on standard input and is kept as an LSA secret.
 - Windows: `win up` and `win build` read the guest limit and the memory reserve from machine.json, as `lab.sh` does; a fourth guest needs 32 GB available. An edit of `win11-dev.sh` no longer reaches a command that is already running.
+- Windows: `win up` keeps waiting while the guest has no address yet, instead of ending at its first try.
 - Windows: `win usb attach HOST:PORT` and `win usb detach`: a USB device another lab guest offers with usbredirect, in the running Windows guest only.
 - Windows: `win desktop CMD`: a PowerShell command in the lab account's signed-in session, with its output and exit code.
 
