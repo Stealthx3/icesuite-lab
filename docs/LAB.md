@@ -126,6 +126,16 @@ form that always works, from this checkout, is `node bin/labkit.mjs <command>` (
     administrator, and an administrator in the guest can read the LSA secret back. The guest sits on libvirt's NAT
     network and holds no personal data. Turn it off with `win autologon off`.
   - A rebuild starts with it off again: setup's own sign-ins (three at most) are for the unattended install only.
+- Windows, the desktop: `icesuite labkit win desktop [--timeout SECONDS] 'CMD'` runs a PowerShell command in the lab
+  account's signed-in session. `win ssh` runs in session 0, which has no desktop, displays or Raw Input devices.
+  - It waits for the end (600 s by default), then prints the output (stdout and stderr together) and returns the
+    command's exit code: the last program's, or 1 if the last command failed. 124 means out of time, 125 that the
+    command could not be run.
+  - Nobody signed in: it says so and runs nothing. `win autologon on` keeps the account signed in.
+  - It uses a scheduled task that runs only while the account is logged on, with the ordinary, not elevated, rights a
+    program started from the desktop has. The task and its files are removed afterwards; if the connection breaks, a
+    later run removes what is over an hour old.
+  - A console window is open on the desktop while the command runs, so it can appear in screenshots.
 - Windows, USB devices: `icesuite labkit win usb attach HOST:PORT` shows Windows a USB device that another lab guest
   offers with `usbredirect` (InputCaps' simulated pads); `win usb detach` takes it away.
   - Start `usbredirect` in the other guest before every attach: it ends with each connection. If nothing listens, attach

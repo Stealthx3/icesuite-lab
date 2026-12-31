@@ -9,6 +9,7 @@
 #        windows/win11-dev.sh up|down|status|ip|ssh [CMD]|view
 #        windows/win11-dev.sh put LOCAL... GUEST_DIR | get GUEST_PATH... LOCAL_DIR   scp, recursive (C:/x/y paths)
 #        windows/win11-dev.sh autologon on|off|status   Windows signs the lab account in at every start (docs/LAB.md)
+#        windows/win11-dev.sh desktop [--timeout SECONDS] CMD   run CMD in the signed-in desktop session
 #        windows/win11-dev.sh usb attach HOST:PORT | usb detach   a USB device another lab guest offers with usbredirect
 #        windows/win11-dev.sh destroy    remove the guest, its disk, NVRAM and TPM state (revert by rebuild)
 # Host exception to VM Lab Standard v1.4 (docs/LAB.md): UEFI + Secure Boot + TPM 2.0, no cloud-init, no
@@ -72,6 +73,21 @@ cmd_autologon() {
   else
     autologon_ssh "$action" </dev/null
   fi
+}
+
+# desktop [--timeout SECONDS] CMD: PowerShell like `ssh CMD`, but in the lab account's signed-in session, which has a
+# desktop (windows/desktop.ps1). The command travels as base64, so its quotes and dollar signs need no care.
+cmd_desktop() {
+  local secs=600 ip cmd
+  [ "${1:-}" != --timeout ] || { secs="${2:-}"; shift 2 || true; }
+  [[ "$secs" =~ ^[1-9][0-9]{0,4}$ ]] && [ $# -ge 1 ] && [ -n "$*" ] || { echo "usage: desktop [--timeout SECONDS] CMD" >&2; exit 2; }
+  cmd="$(printf '%s' "$*" | base64 -w0)"
+  (( ${#cmd} <= 24000 )) || die "the command is too long for one line: put a script in the guest and run that"
+  [ "$(state)" = running ] || die "$WIN_GUEST is not running: run up first"
+  ip="$(ip_of)"; [ -n "$ip" ] || die "no address yet"
+  gssh 'New-Item -ItemType Directory -Force C:\icesuite-lab | Out-Null' </dev/null
+  gscp "$ROOT/windows/desktop.ps1" 'C:/icesuite-lab/desktop.ps1'
+  gssh "Set-ExecutionPolicy -Scope Process Bypass -Force; & 'C:/icesuite-lab/desktop.ps1' '$WIN_USER' '$WIN_HOSTNAME' $secs '$cmd'; exit \$LASTEXITCODE" </dev/null
 }
 
 # usb attach HOST:PORT | usb detach: a USB device another lab guest offers with usbredirect, live only (--live), so the
@@ -312,8 +328,9 @@ main() {
     get) cmd_get "$@" ;;
     autologon) cmd_autologon "$@" ;;
     usb) cmd_usb "$@" ;;
+    desktop) cmd_desktop "$@" ;;
     view) exists && virt-manager --connect "$WIN_URI" --show-domain-console "$WIN_GUEST" >/dev/null 2>&1 & ;;
-    *) sed -n '2,13p' "$0"; exit 2 ;;
+    *) sed -n '2,14p' "$0"; exit 2 ;;
   esac
 }
 main "$@"; exit
