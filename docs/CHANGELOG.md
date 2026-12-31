@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Windows: `win autologon on|off|status`: Windows' own automatic sign-in for the guest's lab account, for live tests that need a signed-in desktop; the password goes over SSH on standard input and is kept as an LSA secret.
+
 ## [1.0.0] - 2026-12-27
 
 The first release: IceSuite's shared test lab as an icesuite-devkit plug-in. All four phase gates passed and were accepted by the owner (P0 and P1 17 Dec, P2 and P3 24 Dec, P4 27 Dec; evidence in `docs/gates/`).

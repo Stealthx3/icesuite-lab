@@ -110,6 +110,19 @@ form that always works, from this checkout, is `node bin/labkit.mjs <command>` (
      TCP-LISTEN:8096,bind=127.0.0.1,fork,reuseaddr TCP:<server>:18096` and `TCP-LISTEN:8097,… TCP:<server>:8096`.
   4. Run its matrix with `ICEFIN_JF_DIR=$HOME/jf-shared`, then stop the forwards and start its own servers again.
 - Windows: `icesuite labkit win build`, `win provision`, `win check`, `win up`, `win down`; files to and from it with `win put LOCAL… GUEST_DIR` and `win get GUEST_PATH… LOCAL_DIR` (scp, recursive, guest paths as `C:/Users/lab/src`, spaces allowed; a put makes the guest folder first, and a folder goes inside it: `win put src C:/x` gives `C:/x/src`). Tested 25 Dec: a file and a tree each way, byte-identical
+- Windows, automatic sign-in: `icesuite labkit win autologon on|off|status`, for live tests that need a signed-in
+  desktop after every start. It works only on this project's Windows guest, which must be running.
+  - `on` turns on Windows' own automatic sign-in for the guest's lab account, from the next start. The kept password
+    goes over SSH on standard input, is checked, and is stored as an LSA secret, never as the plain `DefaultPassword`
+    value; a plain one left by setup is removed. If the machine inactivity limit or the screen saver would lock an
+    idle session, that is turned off too, and the output says so.
+  - `off` turns it off, deletes the secret and puts the idle lock back. A session already signed in stays signed in.
+  - `status` shows on or off, the account, whether a plain `DefaultPassword` exists (never its value) and who is
+    signed in at the console now.
+  - **What it opens up:** while it is on, anyone who can open the guest's console is signed in as a local
+    administrator, and an administrator in the guest can read the LSA secret back. The guest sits on libvirt's NAT
+    network and holds no personal data. Turn it off with `win autologon off`.
+  - A rebuild starts with it off again: setup's own sign-ins (three at most) are for the unattended install only.
 - Kit: `icesuite labkit hw list` (profiles and their layers), `hw attach GUEST PROFILE [--layer 1|2]`, `hw list GUEST`,
   `hw detach GUEST [PROFILE]`. What hw attached is kept in `~/.local/state/icesuite-lab/hw/<guest>.json`.
 - Scenarios: `icesuite labkit hw play GUEST SCENARIO [--speed N] [--repeat N]` runs `scenarios/<name>.txt` (devices,

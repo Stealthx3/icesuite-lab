@@ -8,6 +8,7 @@
 #        windows/win11-dev.sh check      WS1 gate: each toolchain builds a hello-world (windows/check.ps1)
 #        windows/win11-dev.sh up|down|status|ip|ssh [CMD]|view
 #        windows/win11-dev.sh put LOCAL... GUEST_DIR | get GUEST_PATH... LOCAL_DIR   scp, recursive (C:/x/y paths)
+#        windows/win11-dev.sh autologon on|off|status   Windows signs the lab account in at every start (docs/LAB.md)
 #        windows/win11-dev.sh destroy    remove the guest, its disk, NVRAM and TPM state (revert by rebuild)
 # Host exception to VM Lab Standard v1.4 (docs/LAB.md): UEFI + Secure Boot + TPM 2.0, no cloud-init, no
 # internal snapshots. It counts as one of the 3 IceSuite guests; shut it down after each work unit.
@@ -43,6 +44,33 @@ cmd_get() {
   for p in "$@"; do src+=("$WIN_USER@$ip:$p"); done
   mkdir -p "$dest"
   scp -q -r "${SSH_OPTS[@]}" "${src[@]}" "$dest"
+}
+
+# autologon on|off|status: Windows' own automatic sign-in for the lab account (windows/autologon.ps1). The password goes
+# from the state folder's file straight to ssh's standard input: never into a variable, an argument or a guest file.
+cmd_autologon() {
+  local action="${1:-}" ip ps1='C:/icesuite-lab/autologon.ps1'
+  case "$#:$action" in
+    1:on|1:off|1:status) ;;
+    *) echo "usage: autologon on|off|status (only for $WIN_GUEST)" >&2; exit 2 ;;
+  esac
+  [[ "$WIN_USER" =~ ^[A-Za-z0-9_-]+$ ]] || die "refused: WIN_USER must be a local account's plain name"
+  exists || die "$WIN_GUEST does not exist: run build"
+  [ "$(state)" = running ] || die "$WIN_GUEST is not running: run up first"
+  ip="$(ip_of)"; [ -n "$ip" ] || die "no address yet"
+  [ "$action" != on ] || [ -s "$STATE/password" ] || die "no password kept in the state folder: the guest was built elsewhere"
+  gssh 'New-Item -ItemType Directory -Force C:\icesuite-lab | Out-Null' </dev/null
+  gscp "$ROOT/windows/autologon.ps1" "$ps1"
+  # One PowerShell, sshd's own: a nested one could find standard input already read. $input is read there if so.
+  autologon_ssh() {
+    ssh "${SSH_OPTS[@]}" "$WIN_USER@$ip" "\$AutologonLines = @(\$input); Set-ExecutionPolicy -Scope Process Bypass -Force; & '$ps1' $1 '$WIN_USER' '$WIN_HOSTNAME'; exit \$LASTEXITCODE"
+  }
+  if [ "$action" = on ]; then
+    autologon_ssh check </dev/null   # the right guest and a local account, before the password is sent
+    autologon_ssh on < "$STATE/password"
+  else
+    autologon_ssh "$action" </dev/null
+  fi
 }
 
 # The guests that count toward the cap: IceSuite's own names (lib/guests.mjs SUITE_GUESTS, plus LAB_SUITE_GUESTS),
@@ -209,6 +237,7 @@ case "$c" in
   ssh) gssh "$@" ;;
   put) cmd_put "$@" ;;
   get) cmd_get "$@" ;;
+  autologon) cmd_autologon "$@" ;;
   view) exists && virt-manager --connect "$WIN_URI" --show-domain-console "$WIN_GUEST" >/dev/null 2>&1 & ;;
-  *) sed -n '2,11p' "$0"; exit 2 ;;
+  *) sed -n '2,12p' "$0"; exit 2 ;;
 esac
