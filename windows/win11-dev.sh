@@ -8,9 +8,10 @@
 #        windows/win11-dev.sh check      WS1 gate: each toolchain builds a hello-world (windows/check.ps1)
 #        windows/win11-dev.sh up|down|status|ip|ssh [CMD]|view
 #        windows/win11-dev.sh put LOCAL... GUEST_DIR | get GUEST_PATH... LOCAL_DIR   scp, recursive (C:/x/y paths)
+#        windows/win11-dev.sh autologon on|off|status   Windows signs the lab account in at every start (docs/LAB.md)
 #        windows/win11-dev.sh destroy    remove the guest, its disk, NVRAM and TPM state (revert by rebuild)
 # Host exception to VM Lab Standard v1.4 (docs/LAB.md): UEFI + Secure Boot + TPM 2.0, no cloud-init, no
-# internal snapshots. It counts as one of the 3 IceSuite guests; shut it down after each work unit.
+# internal snapshots. It counts as one of the IceSuite guests; shut it down after each work unit.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck disable=SC1091
@@ -45,6 +46,33 @@ cmd_get() {
   scp -q -r "${SSH_OPTS[@]}" "${src[@]}" "$dest"
 }
 
+# autologon on|off|status: Windows' own automatic sign-in for the lab account (windows/autologon.ps1). The password goes
+# from the state folder's file straight to ssh's standard input: never into a variable, an argument or a guest file.
+cmd_autologon() {
+  local action="${1:-}" ip ps1='C:/icesuite-lab/autologon.ps1'
+  case "$#:$action" in
+    1:on|1:off|1:status) ;;
+    *) echo "usage: autologon on|off|status (only for $WIN_GUEST)" >&2; exit 2 ;;
+  esac
+  [[ "$WIN_USER" =~ ^[A-Za-z0-9_-]+$ ]] || die "refused: WIN_USER must be a local account's plain name"
+  exists || die "$WIN_GUEST does not exist: run build"
+  [ "$(state)" = running ] || die "$WIN_GUEST is not running: run up first"
+  ip="$(ip_of)"; [ -n "$ip" ] || die "no address yet"
+  [ "$action" != on ] || [ -s "$STATE/password" ] || die "no password kept in the state folder: the guest was built elsewhere"
+  gssh 'New-Item -ItemType Directory -Force C:\icesuite-lab | Out-Null' </dev/null
+  gscp "$ROOT/windows/autologon.ps1" "$ps1"
+  # One PowerShell, sshd's own: a nested one could find standard input already read. $input is read there if so.
+  autologon_ssh() {
+    ssh "${SSH_OPTS[@]}" "$WIN_USER@$ip" "\$AutologonLines = @(\$input); Set-ExecutionPolicy -Scope Process Bypass -Force; & '$ps1' $1 '$WIN_USER' '$WIN_HOSTNAME'; exit \$LASTEXITCODE"
+  }
+  if [ "$action" = on ]; then
+    autologon_ssh check </dev/null   # the right guest and a local account, before the password is sent
+    autologon_ssh on < "$STATE/password"
+  else
+    autologon_ssh "$action" </dev/null
+  fi
+}
+
 # The guests that count toward the cap: IceSuite's own names (lib/guests.mjs SUITE_GUESTS, plus LAB_SUITE_GUESTS),
 # less other projects' guests (OTHER_GUESTS, plus LAB_MAX_GUESTS_IGNORE and machine.json's lab.maxGuestsIgnore).
 suite_patterns() { echo "lab-ice* lab-audiocaps-* lab-displaycaps-* lab-inputcaps-* lab-jfsso-* themeable-* argosy-lab-* ${LAB_SUITE_GUESTS:-}"; }
@@ -71,9 +99,21 @@ count_suite() { # names on stdin -> how many count (the Windows guest itself nev
 suite_active() { # IceSuite guests holding memory on either URI
   for u in qemu:///system qemu:///session; do virsh -c "$u" list --name 2>/dev/null; done | count_suite
 }
+lab_setting() { # lab_setting VARIABLE KEY DEFAULT: the environment, else machine.json's lab.KEY, else the default (as devkit does)
+  local m="${XDG_CONFIG_HOME:-$HOME/.config}/icesuite/machine.json" v="${!1:-}"
+  [ -n "$v" ] || v="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("lab", {}).get(sys.argv[2], ""))' "$m" "$2" 2>/dev/null)" || true
+  [[ "$v" =~ ^[0-9]+$ ]] || v="$3"
+  echo "$v"
+}
+# The guest limit and the memory rule of devkit's lab.sh (check_guests, check_ram): under maxGuests, and the reserve
+# still free after this guest. A guest beyond the third also needs 32 GB available (the owner, 31 Dec).
 check_cap() {
-  local n; n="$(suite_active)"
-  (( n < 3 )) || die "guest limit: $n IceSuite guests already active (cap 3; not counted: $(ignore_patterns | tr '\n' ' ')); shut one down first"
+  local n max reserve avail
+  n="$(suite_active)"; max="$(lab_setting LAB_MAX_GUESTS maxGuests 3)"; reserve="$(lab_setting LAB_HOST_RESERVE_MB hostReserveMb 4096)"
+  avail="$(awk '/^MemAvailable/ {print int($2/1024)}' "${LAB_MEMINFO:-/proc/meminfo}")"
+  (( n < max )) || die "guest limit: $n IceSuite guests already active (cap $max; not counted: $(ignore_patterns | tr '\n' ' ')); shut one down first"
+  (( n < 3 || avail >= 32768 )) || die "guest limit: $n IceSuite guests already active, and one more needs 32768 MB available; there are $avail MB"
+  (( avail - WIN_RAM_MB >= reserve )) || die "not enough host RAM: $avail MB available, the guest wants $WIN_RAM_MB MB, reserve $reserve MB"
 }
 check_space() { # installed and provisioned, the thin disk holds about 45 GB
   # shellcheck disable=SC1091
@@ -194,21 +234,28 @@ cmd_destroy() {
   rm -f "$STATE/known_hosts"; say "destroyed (the password in $STATE is reused by the next build)"
 }
 
-c="${1:-status}"; shift || true
-case "$c" in
-  build) cmd_build "$@" ;;
-  finish) cmd_finish ;;
-  provision) cmd_provision ;;
-  check) cmd_check ;;
-  up) cmd_up ;;
-  down) cmd_down ;;
-  destroy) cmd_destroy ;;
-  status) exists && echo "$WIN_GUEST: $(state) $(ip_of)" || echo "$WIN_GUEST: not built" ;;
-  ip) ip_of ;;
-  count-guests) count_suite ;;   # names on stdin: how many count toward the cap (for the tests)
-  ssh) gssh "$@" ;;
-  put) cmd_put "$@" ;;
-  get) cmd_get "$@" ;;
-  view) exists && virt-manager --connect "$WIN_URI" --show-domain-console "$WIN_GUEST" >/dev/null 2>&1 & ;;
-  *) sed -n '2,11p' "$0"; exit 2 ;;
-esac
+# Bash reads a script while it runs. The body is one function, called on a last line that ends in exit, so an edit of
+# this file never reaches a command that is already running.
+main() {
+  local c
+  c="${1:-status}"; shift || true
+  case "$c" in
+    build) cmd_build "$@" ;;
+    finish) cmd_finish ;;
+    provision) cmd_provision ;;
+    check) cmd_check ;;
+    up) cmd_up ;;
+    down) cmd_down ;;
+    destroy) cmd_destroy ;;
+    status) exists && echo "$WIN_GUEST: $(state) $(ip_of)" || echo "$WIN_GUEST: not built" ;;
+    ip) ip_of ;;
+    count-guests) count_suite ;;   # names on stdin: how many count toward the cap (for the tests)
+    ssh) gssh "$@" ;;
+    put) cmd_put "$@" ;;
+    get) cmd_get "$@" ;;
+    autologon) cmd_autologon "$@" ;;
+    view) exists && virt-manager --connect "$WIN_URI" --show-domain-console "$WIN_GUEST" >/dev/null 2>&1 & ;;
+    *) sed -n '2,12p' "$0"; exit 2 ;;
+  esac
+}
+main "$@"; exit
