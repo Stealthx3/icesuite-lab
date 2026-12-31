@@ -8,7 +8,7 @@ import path from 'node:path';
 
 const root = new URL('..', import.meta.url).pathname;
 
-function up(t, { guests = 0, freeMb = 60000, lab, env = {}, onStart = '' } = {}) {
+function up(t, { guests = 0, freeMb = 60000, lab, env = {}, onStart = '', addressAt = 1 } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'win-cap-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const bin = path.join(dir, 'bin'); fs.mkdirSync(bin);
@@ -19,10 +19,10 @@ function up(t, { guests = 0, freeMb = 60000, lab, env = {}, onStart = '' } = {})
   put('virsh', `case "$*" in
   *"qemu:///system list"*) printf '${names}\\nlab-ti-other\\n';;
   *domstate*) [ -e "${dir}/started" ] && echo running || echo "shut off";;
-  *domifaddr*) echo "vnet0 mac ipv4 192.0.2.10/24";;
+  *domifaddr*) echo x >> "${dir}/asked"; [ "$(wc -l < "${dir}/asked")" -lt ${addressAt} ] || echo "vnet0 mac ipv4 192.0.2.10/24";;
   *start*) touch "${dir}/started"; ${onStart.replaceAll('SCRIPT', script)} ;;
 esac`);
-  put('ssh', 'exit 0');
+  put('ssh', 'exit 0'); put('sleep', 'exit 0');
   fs.writeFileSync(path.join(dir, 'meminfo'), `MemTotal: 99999999 kB\nMemAvailable: ${freeMb * 1024} kB\n`);
   if (lab) { fs.mkdirSync(path.join(dir, 'icesuite')); fs.writeFileSync(path.join(dir, 'icesuite/machine.json'), JSON.stringify({ lab })); }
   const base = { ...process.env }; delete base.LAB_MAX_GUESTS; delete base.LAB_HOST_RESERVE_MB; delete base.LAB_MAX_GUESTS_IGNORE;
@@ -59,4 +59,9 @@ test("up: the reserve stays free, as in lab.sh (the guest's 12288 MB + 4096, or 
 test('an edit of the script while it runs does not reach the running command', (t) => {
   const r = up(t, { onStart: "yes ')) broken ((' | head -c 200000 > SCRIPT" });
   assert.equal(r.status, 0, r.stderr); assert.equal(r.stderr, ''); assert.match(r.stdout, /running at 192\.0\.2\.10/);
+});
+
+test('up keeps waiting while the guest has no address yet', (t) => {
+  const r = up(t, { addressAt: 3 });
+  assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, /running at 192\.0\.2\.10/);
 });
