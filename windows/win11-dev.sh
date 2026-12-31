@@ -11,7 +11,7 @@
 #        windows/win11-dev.sh autologon on|off|status   Windows signs the lab account in at every start (docs/LAB.md)
 #        windows/win11-dev.sh destroy    remove the guest, its disk, NVRAM and TPM state (revert by rebuild)
 # Host exception to VM Lab Standard v1.4 (docs/LAB.md): UEFI + Secure Boot + TPM 2.0, no cloud-init, no
-# internal snapshots. It counts as one of the 3 IceSuite guests; shut it down after each work unit.
+# internal snapshots. It counts as one of the IceSuite guests; shut it down after each work unit.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck disable=SC1091
@@ -99,9 +99,21 @@ count_suite() { # names on stdin -> how many count (the Windows guest itself nev
 suite_active() { # IceSuite guests holding memory on either URI
   for u in qemu:///system qemu:///session; do virsh -c "$u" list --name 2>/dev/null; done | count_suite
 }
+lab_setting() { # lab_setting VARIABLE KEY DEFAULT: the environment, else machine.json's lab.KEY, else the default (as devkit does)
+  local m="${XDG_CONFIG_HOME:-$HOME/.config}/icesuite/machine.json" v="${!1:-}"
+  [ -n "$v" ] || v="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("lab", {}).get(sys.argv[2], ""))' "$m" "$2" 2>/dev/null)" || true
+  [[ "$v" =~ ^[0-9]+$ ]] || v="$3"
+  echo "$v"
+}
+# The guest limit and the memory rule of devkit's lab.sh (check_guests, check_ram): under maxGuests, and the reserve
+# still free after this guest. A guest beyond the third also needs 32 GB available (the owner, 31 Dec).
 check_cap() {
-  local n; n="$(suite_active)"
-  (( n < 3 )) || die "guest limit: $n IceSuite guests already active (cap 3; not counted: $(ignore_patterns | tr '\n' ' ')); shut one down first"
+  local n max reserve avail
+  n="$(suite_active)"; max="$(lab_setting LAB_MAX_GUESTS maxGuests 3)"; reserve="$(lab_setting LAB_HOST_RESERVE_MB hostReserveMb 4096)"
+  avail="$(awk '/^MemAvailable/ {print int($2/1024)}' "${LAB_MEMINFO:-/proc/meminfo}")"
+  (( n < max )) || die "guest limit: $n IceSuite guests already active (cap $max; not counted: $(ignore_patterns | tr '\n' ' ')); shut one down first"
+  (( n < 3 || avail >= 32768 )) || die "guest limit: $n IceSuite guests already active, and one more needs 32768 MB available; there are $avail MB"
+  (( avail - WIN_RAM_MB >= reserve )) || die "not enough host RAM: $avail MB available, the guest wants $WIN_RAM_MB MB, reserve $reserve MB"
 }
 check_space() { # installed and provisioned, the thin disk holds about 45 GB
   # shellcheck disable=SC1091
@@ -222,22 +234,28 @@ cmd_destroy() {
   rm -f "$STATE/known_hosts"; say "destroyed (the password in $STATE is reused by the next build)"
 }
 
-c="${1:-status}"; shift || true
-case "$c" in
-  build) cmd_build "$@" ;;
-  finish) cmd_finish ;;
-  provision) cmd_provision ;;
-  check) cmd_check ;;
-  up) cmd_up ;;
-  down) cmd_down ;;
-  destroy) cmd_destroy ;;
-  status) exists && echo "$WIN_GUEST: $(state) $(ip_of)" || echo "$WIN_GUEST: not built" ;;
-  ip) ip_of ;;
-  count-guests) count_suite ;;   # names on stdin: how many count toward the cap (for the tests)
-  ssh) gssh "$@" ;;
-  put) cmd_put "$@" ;;
-  get) cmd_get "$@" ;;
-  autologon) cmd_autologon "$@" ;;
-  view) exists && virt-manager --connect "$WIN_URI" --show-domain-console "$WIN_GUEST" >/dev/null 2>&1 & ;;
-  *) sed -n '2,12p' "$0"; exit 2 ;;
-esac
+# Bash reads a script while it runs. The body is one function, called on a last line that ends in exit, so an edit of
+# this file never reaches a command that is already running.
+main() {
+  local c
+  c="${1:-status}"; shift || true
+  case "$c" in
+    build) cmd_build "$@" ;;
+    finish) cmd_finish ;;
+    provision) cmd_provision ;;
+    check) cmd_check ;;
+    up) cmd_up ;;
+    down) cmd_down ;;
+    destroy) cmd_destroy ;;
+    status) exists && echo "$WIN_GUEST: $(state) $(ip_of)" || echo "$WIN_GUEST: not built" ;;
+    ip) ip_of ;;
+    count-guests) count_suite ;;   # names on stdin: how many count toward the cap (for the tests)
+    ssh) gssh "$@" ;;
+    put) cmd_put "$@" ;;
+    get) cmd_get "$@" ;;
+    autologon) cmd_autologon "$@" ;;
+    view) exists && virt-manager --connect "$WIN_URI" --show-domain-console "$WIN_GUEST" >/dev/null 2>&1 & ;;
+    *) sed -n '2,12p' "$0"; exit 2 ;;
+  esac
+}
+main "$@"; exit
