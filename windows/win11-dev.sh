@@ -10,6 +10,7 @@
 #        windows/win11-dev.sh put LOCAL... GUEST_DIR | get GUEST_PATH... LOCAL_DIR   scp, recursive (C:/x/y paths)
 #        windows/win11-dev.sh autologon on|off|status   Windows signs the lab account in at every start (docs/LAB.md)
 #        windows/win11-dev.sh desktop [--timeout SECONDS] CMD   run CMD in the signed-in desktop session
+#        windows/win11-dev.sh visit --as NAME --results DIR [--setup F.ps1] [--test F.ps1] ...   one unattended visit (docs/LAB.md)
 #        windows/win11-dev.sh usb attach HOST:PORT | usb detach   a USB device another lab guest offers with usbredirect
 #        windows/win11-dev.sh destroy    remove the guest, its disk, NVRAM and TPM state (revert by rebuild)
 # Host exception to VM Lab Standard v1.4 (docs/LAB.md): UEFI + Secure Boot + TPM 2.0, no cloud-init, no
@@ -290,11 +291,11 @@ cmd_up() {
 
 cmd_down() {
   exists || return 0
-  [ "$(state)" = "shut off" ] && { say "already shut off"; return; }
+  [ "$(state)" = "shut off" ] && { rm -f "$STATE/visit/kept"; say "already shut off"; return; }
   [ "$(state)" != running ] || (usb_detach) || say "going on with the shutdown; the USB device goes with it"
   # Windows often ignores the ACPI power button with a user logged on: ask it over SSH first
   probe 'shutdown /s /t 0 /f /d p:0:0' >/dev/null 2>&1 || V shutdown "$WIN_GUEST" >/dev/null
-  for _ in $(seq 60); do [ "$(state)" = "shut off" ] && { say "shut off"; return; }; sleep 5; done
+  for _ in $(seq 60); do [ "$(state)" = "shut off" ] && { rm -f "$STATE/visit/kept"; say "shut off"; return; }; sleep 5; done
   die "still $(state) after 5 min; check it in Virtual Machine Manager"
 }
 
@@ -307,6 +308,9 @@ cmd_destroy() {
   rm -f "$STATE/known_hosts"; say "destroyed (the password in $STATE is reused by the next build)"
 }
 
+# shellcheck source=windows/visit.sh
+. "$ROOT/windows/visit.sh"
+
 # Bash reads a script while it runs. The body is one function, called on a last line that ends in exit, so an edit of
 # this file never reaches a command that is already running.
 main() {
@@ -315,22 +319,23 @@ main() {
   case "$c" in
     build) cmd_build "$@" ;;
     finish) cmd_finish ;;
-    provision) cmd_provision ;;
-    check) cmd_check ;;
-    up) cmd_up ;;
-    down) cmd_down ;;
-    destroy) cmd_destroy ;;
-    status) exists && echo "$WIN_GUEST: $(state) $(ip_of)" || echo "$WIN_GUEST: not built" ;;
+    provision) visit_free; cmd_provision ;;
+    check) visit_free; cmd_check ;;
+    up) visit_free; cmd_up ;;
+    down) visit_free; cmd_down ;;
+    destroy) visit_free; cmd_destroy ;;
+    visit) cmd_visit "$@" ;;
+    status) exists && echo "$WIN_GUEST: $(state) $(ip_of)" || echo "$WIN_GUEST: not built"; visit_status ;;
     ip) ip_of ;;
     count-guests) count_suite ;;   # names on stdin: how many count toward the cap (for the tests)
     ssh) gssh "$@" ;;
     put) cmd_put "$@" ;;
     get) cmd_get "$@" ;;
-    autologon) cmd_autologon "$@" ;;
+    autologon) case "${1:-}" in on|off) visit_free ;; esac; cmd_autologon "$@" ;;
     usb) cmd_usb "$@" ;;
     desktop) cmd_desktop "$@" ;;
     view) exists && virt-manager --connect "$WIN_URI" --show-domain-console "$WIN_GUEST" >/dev/null 2>&1 & ;;
-    *) sed -n '2,14p' "$0"; exit 2 ;;
+    *) sed -n '2,15p' "$0"; exit 2 ;;
   esac
 }
 main "$@"; exit

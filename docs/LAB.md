@@ -136,6 +136,36 @@ form that always works, from this checkout, is `node bin/labkit.mjs <command>` (
     program started from the desktop has. The task and its files are removed afterwards; if the connection breaks, a
     later run removes what is over an hour old.
   - A console window is open on the desktop while the command runs, so it can appear in screenshots.
+- Windows, a whole visit: `icesuite labkit win visit` does one unattended visit and is the way to use the guest from a
+  session that shares it:
+
+  ```bash
+  icesuite labkit win visit --as DisplayCaps --results ./out --setup build.ps1 --test live.ps1 --put src.tgz
+  ```
+
+  - Steps: wait for a turn, start, copy in, `--setup` over SSH, `--test` on the signed-in desktop (needs `win autologon
+    on`), fetch, clean up, shut down. Both scripts start in `C:/Users/lab/visit`, where the `--put` files are too, and
+    leave what they want to keep in its `results` folder. The folder is deleted at the end. A script reports a failure
+    with `exit N` or `throw`.
+  - `--results` gets `visit.log` and `results/`, fetched after a failed step too (not after a signal).
+  - The exit code is that of the first step that failed, and the last line names the step. 75: no turn within `--wait`
+    minutes (120), nothing started. 124: a script ran longer than `--timeout` seconds
+    (1800); the log then says "stopped after", which a script's own `exit 124` doesn't.
+  - The lock covers the whole visit. Other visits wait; `win up`, `down`, `destroy`, `provision`, `check` and `autologon
+    on|off` refuse and say who has the guest. `ssh`, `put`, `get`, `desktop` and `usb` stay open, because the visiting
+    session may need them beside its test (a pad attached with `usb attach`, say): leave them alone
+    in others' visits. `win status` names the visit.
+  - A visit shuts down only the start of the guest it made itself. A second process, there before the start, does it if
+    the visit is killed; the lock ends when that shutdown is done. Something that kills both at once (`systemctl stop`
+    of the whole unit, a harness that kills the cgroup) leaves the guest on: run `win down`.
+  - If the guest is still on at the end, or virsh can't say, the visit fails at `shutdown` and says to run `win down`.
+  - `--keep NEXT` leaves the guest running and says that NEXT has to shut it down. The lock ends, and other visits
+    wait. NEXT either works by hand and runs `win down`, or runs `win visit --as NEXT`, which takes the guest over and
+    shuts it down at its end. A kept guest stays on until then, without a time limit, also after a failed script.
+  - The guest limit and the memory rules are those of `win up`. If other guests start in the same seconds and pass the
+    limit, the visit gives way and waits again. Every disk of the guest must be in the lab's pool.
+  - The lab account's password is replaced in the output and the log; a fetched file that holds it as plain text is
+    deleted and the visit fails. Archives are not looked into.
 - Windows, USB devices: `icesuite labkit win usb attach HOST:PORT` shows Windows a USB device that another lab guest
   offers with `usbredirect` (InputCaps' simulated pads); `win usb detach` takes it away.
   - Start `usbredirect` in the other guest before every attach: it ends with each connection. If nothing listens, attach
