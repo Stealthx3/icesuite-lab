@@ -96,9 +96,11 @@ test('the first failure decides the name and the exit code; the results still co
 });
 
 test('a script over its time is stopped: exit 124, and the guest is shut down', (t) => {
-  const l = lab(t); l.hook('setup', '/usr/bin/sleep 60');
+  const l = lab(t); l.hook('setup', "echo 'stopped after 1 s'; exit 124");
   const r = l.visit('One', '--timeout', '1');
   assert.equal(r.status, 124, r.out); assert.match(r.out, /FAILED at setup, exit 124/); assert.equal(l.on(), false);
+  // the guest keeps the limit: a closed SSH connection leaves the script running there, holding the visit's folder
+  assert.match(l.read('ssh'), /setup\.ps1'; .*WaitForExit\(1 \* 1000\)\) \{ taskkill \/T \/F .*exit 124 \}/);
 });
 
 test('two visits at once: the second waits for the first, and up and down refuse meanwhile', async (t) => {

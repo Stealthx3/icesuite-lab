@@ -6,7 +6,7 @@ if ($part -eq 'test') {
   'ran' | Set-Content -Encoding ascii 'results/test.txt'
   switch ($how) {
     'throw' { throw 'thrown on purpose' }
-    'hang' { Start-Sleep 300; exit 0 }
+    'hang' { Start-Process powershell -NoNewWindow -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 300'; Start-Sleep 300; exit 0 }   # with a child, which has to end too
     default { exit [int]$how }
   }
 }
