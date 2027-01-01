@@ -1,16 +1,19 @@
 #!/usr/bin/env bash
 # visit-proof.sh — is `win visit` right on the real Windows guest? Nine short visits that end in each way on purpose,
 # and a check that the signed-in desktop was really there. The guest starts once: each visit keeps it for the next,
-# and the last one shuts it down. Harmless: the scripts (windows/visit-proof/) write only in the visit's own folder.
-# Usage: windows/visit-proof.sh OUT_DIR   a new or empty folder for the nine logs and results
+# and the last one shuts it down. If all nine are right, a tenth visit starts the guest again and is killed in its
+# setup: the guest has to go off by itself. Harmless: the scripts (windows/visit-proof/) write only in the visit's own folder.
+# Usage: windows/visit-proof.sh OUT_DIR   a new or empty folder for the logs and results
 # Needs `win autologon on`. Exit 0 if everything was as expected.
 set -euo pipefail
-[ $# -eq 1 ] || { sed -n '2,6p' "$0" >&2; exit 2; }
+[ $# -eq 1 ] || { sed -n '2,7p' "$0" >&2; exit 2; }
 HERE="$(cd "$(dirname "$0")" && pwd)"; OUT="$(realpath -m -- "$1")"; NAME=visit-proof
 mkdir -p -- "$OUT"; [ -z "$(ls -A -- "$OUT")" ] || { echo "visit-proof: $OUT is not empty" >&2; exit 2; }
 win() { bash "$HERE/win11-dev.sh" "$@"; }
-finish() { # stopped between two visits, the guest is kept for nobody else
-  ! win status 2>/dev/null | grep -q "kept running for $NAME by $NAME" || win down
+token='' dir=''
+finish() { # stopped between two visits: the guest kept with our token goes off; any other is left alone
+  [ ! -s "$dir/out/token" ] || token="$(cat "$dir/out/token")"
+  [ -z "$token" ] || ! win status 2>/dev/null | grep -q -- "--token $token" || win down --token "$token"
 }
 trap finish EXIT; trap 'exit 143' TERM; trap 'exit 130' INT; trap 'exit 129' HUP
 
@@ -33,10 +36,12 @@ while read -r part how want step <&3; do
   args=(--as "$NAME" --results "$dir/out" --setup "$HERE/visit-proof/setup.ps1" --test "$HERE/visit-proof/check.ps1" --put "$dir/case.txt" --timeout 120 --wait 5)
   [ "$how" != hang ] || args+=(--timeout 20)
   (( n == total )) || args+=(--keep "$NAME")
+  [ -z "$token" ] || args+=(--token "$token")
   echo "visit-proof: $n of $total: $part ends with $how"
   rc=0; win visit "${args[@]}" || rc=$?
-  log="$dir/out/visit.log"
+  log="$dir/out/visit.log"; token="$(cat "$dir/out/token" 2>/dev/null || true)"
   [ "$rc" != 75 ] || { wrong "no turn"; break; }
+  (( n == total )) || [ -n "$token" ] || { wrong "case $part $how: the guest was not kept (exit $rc)"; break; }
   [ "$rc" = "$want" ] || wrong "case $part $how: exit $rc, expected $want"
   failed="$(sed -n 's/^visit: step \(.*\) failed, exit .*/\1/p' "$log" | paste -sd, -)"
   [ "${failed:--}" = "$step" ] || wrong "case $part $how: failed steps '${failed:--}', expected '$step'"
@@ -49,5 +54,17 @@ while read -r part how want step <&3; do
   fi
 done 3<<< "$CASES"
 state="$(win status)"; [[ "$state" == *": shut off"* ]] || wrong "the guest is not off at the end: $state"
+if (( bad == 0 )); then
+  dir="$OUT/killed"; mkdir "$dir"; echo "setup hang" > "$dir/case.txt"
+  echo "visit-proof: one more visit, killed in its setup"
+  bash "$HERE/win11-dev.sh" visit --as "$NAME" --results "$dir/out" --setup "$HERE/visit-proof/setup.ps1" --put "$dir/case.txt" --wait 5 & pid=$!
+  while kill -0 "$pid" 2>/dev/null && ! grep -qx 'visit: setup' "$dir/out/visit.log" 2>/dev/null; do sleep 1; done
+  sleep 5
+  if kill -KILL "$pid" 2>/dev/null; then
+    wait "$pid" 2>/dev/null || true; end=$((SECONDS + 600)); state="$(win status)"
+    while [[ "$state" != *": shut off"* || "$state" == *"in use:"* ]] && (( SECONDS < end )); do sleep 5; state="$(win status)"; done
+    [[ "$state" == *": shut off"* ]] || { wrong "the killed visit left the guest on: $state"; win down || wrong "win down failed too: shut the guest down by hand"; }
+  else wrong "the visit to be killed had ended already"; fi
+fi
 if (( bad )); then echo "visit-proof: FAILED, $bad wrong; logs in $OUT"; exit 1; fi
-echo "visit-proof: passed, $total of $total; logs in $OUT"
+echo "visit-proof: passed, $total of $total and the killed one; logs in $OUT"

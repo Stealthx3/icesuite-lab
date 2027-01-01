@@ -11,6 +11,7 @@
 #        windows/win11-dev.sh autologon on|off|status   Windows signs the lab account in at every start (docs/LAB.md)
 #        windows/win11-dev.sh desktop [--timeout SECONDS] CMD   run CMD in the signed-in desktop session
 #        windows/win11-dev.sh visit --as NAME --results DIR [--setup F.ps1] [--test F.ps1] ...   one unattended visit (docs/LAB.md)
+#        windows/win11-dev.sh copy make | list | restore NAME | delete NAME   a cold copy of the disk (docs/LAB.md)
 #        windows/win11-dev.sh usb attach HOST:PORT | usb detach   a USB device another lab guest offers with usbredirect
 #        windows/win11-dev.sh destroy    remove the guest, its disk, NVRAM and TPM state (revert by rebuild)
 # Host exception to VM Lab Standard v1.4 (docs/LAB.md): UEFI + Secure Boot + TPM 2.0, no cloud-init, no
@@ -310,6 +311,8 @@ cmd_destroy() {
 
 # shellcheck source=windows/visit.sh
 . "$ROOT/windows/visit.sh"
+# shellcheck source=windows/copy.sh
+. "$ROOT/windows/copy.sh"
 
 # Bash reads a script while it runs. The body is one function, called on a last line that ends in exit, so an edit of
 # this file never reaches a command that is already running.
@@ -322,8 +325,9 @@ main() {
     provision) visit_free; cmd_provision ;;
     check) visit_free; cmd_check ;;
     up) visit_free; cmd_up ;;
-    down) visit_free; cmd_down ;;
-    destroy) visit_free; cmd_destroy ;;
+    down) visit_free; visit_may_end "$@"; cmd_down ;;
+    destroy) visit_free; visit_may_end "$@"; cmd_destroy ;;
+    copy) cmd_copy "$@" ;;
     visit) cmd_visit "$@" ;;
     status) exists && echo "$WIN_GUEST: $(state) $(ip_of)" || echo "$WIN_GUEST: not built"; visit_status ;;
     ip) ip_of ;;
@@ -335,7 +339,7 @@ main() {
     usb) cmd_usb "$@" ;;
     desktop) cmd_desktop "$@" ;;
     view) exists && virt-manager --connect "$WIN_URI" --show-domain-console "$WIN_GUEST" >/dev/null 2>&1 & ;;
-    *) sed -n '2,15p' "$0"; exit 2 ;;
+    *) sed -n '2,16p' "$0"; exit 2 ;;
   esac
 }
 main "$@"; exit

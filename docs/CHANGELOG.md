@@ -9,6 +9,8 @@
 - Windows: `win desktop CMD`: a PowerShell command in the lab account's signed-in session, with its output and exit code.
 - Windows: `win visit`: one unattended visit to the guest under a lock: start, copy in, setup, test on the desktop, results, clean-up, shutdown; the exit code is the first failed step's. `win up`, `down` and `destroy` refuse during a visit.
 - Windows: `windows/visit-proof.sh`: proves `win visit` on the real guest, each exit code on purpose and the signed-in desktop.
+- Windows: `win visit --keep` hands the guest on with a token; `win down`, `win destroy` and the next visit need it.
+- Windows: `win copy make|list|restore|delete`: a checked cold copy of the guest's disk in the lab's pool, and the way back.
 
 ## [1.0.0] - 2026-12-27
 

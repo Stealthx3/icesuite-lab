@@ -15,7 +15,7 @@ VISIT_FD='' VISIT_SIGNAL='' VISIT_CLOSER='' VISIT_FAILED='' VISIT_CODE=0 VISIT_L
 visit_usage() {
   cat >&2 <<'U'
 usage: visit --as NAME --results DIR [--setup FILE.ps1] [--test FILE.ps1] [--put PATH]... [--timeout SECONDS]
-             [--wait MINUTES] [--keep NEXT]
+             [--wait MINUTES] [--keep NEXT] [--token TOKEN]
   --as NAME          who visits (your session's or project's name); others see it while they wait
   --results DIR      a new or empty folder here: gets visit.log, and results/ with what the scripts wrote there
   --setup FILE.ps1   runs over SSH (no desktop); if it fails, the test does not run
@@ -23,7 +23,9 @@ usage: visit --as NAME --results DIR [--setup FILE.ps1] [--test FILE.ps1] [--put
   --put PATH         a file or folder to copy in beside the scripts; may be repeated
   --timeout SECONDS  the longest each script may take (1800)
   --wait MINUTES     the longest to wait for a turn (120)
-  --keep NEXT        leave the guest running for NEXT, who then has to shut it down
+  --keep NEXT        leave the guest running for NEXT, who then has to shut it down; prints a token and writes it to
+                     the results folder's file token
+  --token TOKEN      take over the guest kept with this token (NEXT is the one to do that), and shut it down at the end
 U
   exit 2
 }
@@ -41,22 +43,29 @@ visit_run_id() { # names the guest's current start, "- …" while it is off; fai
 }
 visit_open() { mkdir -p "$VISIT_DIR"; chmod 700 "$STATE"; exec {VISIT_FD}>>"$VISIT_DIR/lock"; }
 visit_close() { exec {VISIT_FD}>&-; }
-visit_who() { cat "$VISIT_DIR/who" 2>/dev/null || echo "an unnamed visit"; }
-visit_kept() { # the lines of a handover that belongs to the guest's current run: FOR, BY, SINCE
+visit_who() { cat "$VISIT_DIR/who" 2>/dev/null || echo "another command"; }
+visit_kept() { # the lines of a handover that belongs to the guest's current run: FOR, BY, SINCE, RUN, TOKEN
   local k; k="$(cat "$VISIT_DIR/kept" 2>/dev/null)" || return 1
   [ "$(sed -n 4p <<< "$k")" = "$(visit_run_id)" ] && echo "$k"
 }
 visit_kept_text() { local k; k="$(visit_kept)" || return 1; echo "kept running for $(sed -n 1p <<< "$k") by $(sed -n 2p <<< "$k") since $(sed -n 3p <<< "$k")"; }
 
+# down and destroy: a kept guest goes off only by the token, so nobody ends another session's turn by accident.
+visit_may_end() { # visit_may_end [--token TOKEN]
+  [ $# -eq 0 ] || { [ $# -eq 2 ] && [ "$1" = --token ]; } || { echo "usage: down|destroy [--token TOKEN]" >&2; exit 2; }
+  ! visit_kept >/dev/null || [ "$(visit_kept | sed -n 5p)" = "${2:-}" ] ||
+    die "refused: the guest is $(visit_kept_text), and this is not its token (win status shows how to end it if that session is gone)"
+}
+
 # up, down and destroy: refuse while a visit has the guest, and keep a visit from beginning until they are done.
 visit_free() {
   visit_open
-  flock -s -w 2 "$VISIT_FD" || die "refused: the guest belongs to a visit by $(visit_who); it shuts the guest down itself"
+  flock -s -w 2 "$VISIT_FD" || die "refused: the guest belongs to $(visit_who)"
 }
 visit_status() {
   [ -e "$VISIT_DIR/lock" ] || return 0
-  if ! flock -n -s "$VISIT_DIR/lock" true; then echo "visit: by $(visit_who)"
-  elif [ "$(state)" = running ] && visit_kept >/dev/null; then echo "$(visit_kept_text), who has to shut it down: win down"; fi
+  if ! flock -n -s "$VISIT_DIR/lock" true; then echo "in use: $(visit_who)"
+  elif [ "$(state)" = running ] && visit_kept >/dev/null; then echo "$(visit_kept_text), who has to shut it down: win down --token $(visit_kept | sed -n 5p)"; fi
 }
 
 visit_nap() { # a sleep a signal ends at once
@@ -91,6 +100,10 @@ visit_signal() { # a signal ends the visit: remembered here, acted on between st
 }
 visit_ok() { [ -z "$VISIT_FAILED" ] && [ -z "$VISIT_SIGNAL" ]; }
 
+# The marker of what this visit started: no, "starting PID" or "ours RUN". Replaced whole, because the closer may read
+# it at any moment: read half written, it made the closer leave the guest on.
+visit_mark() { echo "$1" > "$VISIT_DIR/run.new"; mv "$VISIT_DIR/run.new" "$VISIT_DIR/run"; }
+
 # Whose the guest's current start is. VISIT_GUEST: ours (this visit started it or took it over), other, off, or
 # unknown (virsh gives no answer, or the start was cut off). Only "ours" is this visit's to shut down.
 visit_verdict() {
@@ -99,15 +112,15 @@ visit_verdict() {
   case "$id:$run" in
     -*) VISIT_GUEST=off ;;
     "$id:ours $id") VISIT_GUEST=ours ;;
-    *:"ours unknown"|*:starting*) ;;
+    *:"ours unknown"|*:starting*|*:) ;;   # an empty marker says nothing
     *) VISIT_GUEST=other ;;
   esac
 }
 visit_start() { # its own step, so it also finishes when the visit is killed meanwhile
   local id
-  echo "starting $BASHPID" > "$VISIT_DIR/run"
-  if V start "$WIN_GUEST" >/dev/null; then id="$(visit_run_id)" || id=unknown; echo "ours $id" > "$VISIT_DIR/run"
-  else echo no > "$VISIT_DIR/run"; return 1; fi
+  visit_mark "starting $BASHPID"
+  if V start "$WIN_GUEST" >/dev/null; then id="$(visit_run_id)" || id=unknown; visit_mark "ours $id"
+  else visit_mark no; return 1; fi
 }
 visit_closer() { # visit_closer PARENT
   local ppid run pid
@@ -128,7 +141,7 @@ visit_closer() { # visit_closer PARENT
   [ "$VISIT_GUEST" = off ] || echo "visit: ended early; the guest is on or its state is unknown ($VISIT_GUEST): run win down"
 }
 visit_arm() {
-  echo no > "$VISIT_DIR/run"
+  visit_mark no
   set -m
   visit_closer "$$" </dev/null >>"$VISIT_LOG" 2>&1 &
   VISIT_CLOSER=$!; set +m
@@ -145,7 +158,7 @@ visit_shutdown() { # the guest is off at the end, or the visit fails and says so
     visit_step shutdown 900 finish cmd_down; visit_verdict
   done
   case "$VISIT_GUEST" in
-    off) echo no > "$VISIT_DIR/run"; return 0 ;;
+    off) visit_mark no; return 0 ;;
     ours) visit_say "THE GUEST IS STILL RUNNING: run win down" ;;
     other) visit_say "the running guest is no longer the one this visit started: left alone. Whoever started it has to run win down" ;;
     *) visit_say "can't tell whether the guest this visit started is still running: run win down" ;;
@@ -166,14 +179,15 @@ for d in ET.parse(sys.stdin).iterfind("devices/disk"):
     "$WIN_POOL" "$(V pool-dumpxml "$WIN_POOL" | sed -n 's|.*<path>\(.*\)</path>.*|\1|p' | head -1)"
 }
 
-# One look at the guest, under the lock. VISIT_TURN: start, take (kept for this visitor) or empty, with VISIT_WHY.
-visit_look() { # visit_look NAME
+# One look at the guest, under the lock. VISIT_TURN: start, take (kept, and this is its token), gone (a token,
+# but no guest kept with it) or empty, with VISIT_WHY.
+visit_look() { # visit_look TOKEN
   local s; VISIT_TURN='' VISIT_WHY=''; s="$(state)"
   case "$s" in
     running)
       if visit_kept >/dev/null; then
-        if [ "$(visit_kept | head -1)" = "$1" ]; then VISIT_TURN=take; else VISIT_WHY="the guest is $(visit_kept_text)"; fi
-      elif visit_verdict; [ "$VISIT_GUEST" = ours ]; then VISIT_WHY="the guest still runs after a visit by $(visit_who), which did not shut it down: that takes a win down"
+        if [ "$(visit_kept | sed -n 5p)" = "$1" ]; then VISIT_TURN=take; else VISIT_WHY="the guest is $(visit_kept_text)"; fi
+      elif visit_verdict; [ "$VISIT_GUEST" = ours ]; then VISIT_WHY="the guest still runs after $(visit_who), which did not shut it down: that takes a win down"
       else VISIT_WHY="the guest is running, started outside a visit"; fi ;;
     "shut off")
       rm -f "$VISIT_DIR/kept"
@@ -181,12 +195,13 @@ visit_look() { # visit_look NAME
       if VISIT_WHY="$(check_cap 2>&1)"; then VISIT_TURN=start; else VISIT_WHY="${VISIT_WHY#win11-dev: }"; fi ;;
     *) VISIT_WHY="the guest's state is '${s:-unknown}'" ;;
   esac
+  [ -z "$1" ] || [ "$VISIT_TURN" = take ] || case "$s" in running|"shut off") VISIT_TURN=gone ;; esac
 }
-visit_turn() { # visit_turn NAME END: returns with the lock held and VISIT_TURN set, or ends the script
+visit_turn() { # visit_turn TOKEN END: returns with the lock held and VISIT_TURN set, or ends the script
   local said='' plain
   while :; do
     visit_open
-    if flock -n "$VISIT_FD"; then visit_look "$1"; else VISIT_TURN='' VISIT_WHY="a visit by $(visit_who) has the guest"; fi
+    if flock -n "$VISIT_FD"; then visit_look "$1"; else VISIT_TURN='' VISIT_WHY="$(visit_who) has the guest"; fi
     [ -z "$VISIT_SIGNAL" ] || { visit_say "ended by $VISIT_SIGNAL while waiting; nothing was started"; exit "$VISIT_CODE"; }
     [ -z "$VISIT_TURN" ] || return 0
     visit_close   # so that whoever has the guest can shut it down or take it over
@@ -211,11 +226,12 @@ visit_fetch() { # visit_fetch GUEST_FOLDER RESULTS
 }
 
 cmd_visit() {
-  local as='' results='' setup='' test='' keep='' secs=1800 wait=120 puts=() p b seen=' results ' end tries=0 dir ready=''
+  local token='' as='' results='' setup='' test='' keep='' secs=1800 wait=120 puts=() p b seen=' results ' end tries=0 dir ready=''
   while [ $# -gt 0 ]; do
     [ $# -ge 2 ] || visit_usage
     case "$1" in
       --as) as="$2" ;; --results) results="$2" ;; --setup) setup="$(realpath -sm -- "$2")" ;; --test) test="$(realpath -sm -- "$2")" ;; --keep) keep="$2" ;;
+      --token) token="$2"; [[ "$token" =~ ^[0-9a-f]{12}$ ]] || die "not a token: $token" ;;
       --timeout) secs="$2" ;; --wait) wait="$2" ;; --put) puts+=("$(realpath -sm -- "$2")") ;;
       *) visit_usage ;;
     esac
@@ -241,12 +257,13 @@ cmd_visit() {
   trap 'visit_signal INT 130' INT; trap 'visit_signal TERM 143' TERM; trap 'visit_signal HUP 129' HUP
   end=$((SECONDS + wait * 60))
   while :; do   # until the guest runs for this visit
-    visit_turn "$as" "$end"
-    echo "$as (process $$, since $(date '+%F %T'))" > "$VISIT_DIR/who"
+    visit_turn "$token" "$end"
+    [ "$VISIT_TURN" != gone ] || { visit_say "no guest is kept with this token any more; nothing was started, exit 1"; exit 1; }
+    echo "a visit by $as (process $$, since $(date '+%F %T'))" > "$VISIT_DIR/who"
     visit_arm
     if [ "$VISIT_TURN" = take ]; then
       visit_say "taking over the guest $(visit_kept_text); this visit now shuts it down${keep:+, or hands it on to $keep}"
-      echo "ours $(sed -n 4p "$VISIT_DIR/kept")" > "$VISIT_DIR/run"; rm -f "$VISIT_DIR/kept"; ready=1; break
+      visit_mark "ours $(sed -n 4p "$VISIT_DIR/kept")"; rm -f "$VISIT_DIR/kept"; token=''; ready=1; break
     fi
     visit_step disk 60 finish visit_disk
     (( VISIT_RC == 0 )) || break
@@ -287,9 +304,10 @@ cmd_visit() {
 
   VISIT_GUEST=''; [ -z "$keep" ] || [ -n "$VISIT_SIGNAL" ] || visit_verdict
   if [ "$VISIT_GUEST" = ours ]; then
-    printf '%s\n' "$keep" "$as" "$(date '+%F %T')" "$(sed 's/^ours //' "$VISIT_DIR/run")" > "$VISIT_DIR/kept.new"; mv "$VISIT_DIR/kept.new" "$VISIT_DIR/kept"
+    token="$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')"; echo "$token" > "$results/token"
+    printf '%s\n' "$keep" "$as" "$(date '+%F %T')" "$(sed 's/^ours //' "$VISIT_DIR/run")" "$token" > "$VISIT_DIR/kept.new"; mv "$VISIT_DIR/kept.new" "$VISIT_DIR/kept"
     visit_disarm
-    visit_say "THE GUEST IS STILL RUNNING, kept for $keep. $keep has to shut it down: 'win down', or 'win visit --as $keep', which takes it over and shuts it down at its end"
+    visit_say "THE GUEST IS STILL RUNNING, kept for $keep. $keep has to shut it down: 'win down --token $token', or 'win visit --as $keep --token $token', which takes it over and shuts it down at its end"
   else
     [ "$VISIT_GUEST" != off ] || visit_fail "keep (the guest went off during the visit)" 1
     visit_shutdown; visit_disarm
