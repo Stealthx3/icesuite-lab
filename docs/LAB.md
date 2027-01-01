@@ -145,7 +145,8 @@ form that always works, from this checkout, is `node bin/labkit.mjs <command>` (
 
   - **Not proven on the real guest yet** (31 Dec 2026): tested with fakes only. Don't rely on it before
     `windows/visit-proof.sh OUT_DIR` has passed there once, watched: nine short visits in one start of the guest that
-    end with 0, 7, a throw, an exit code over 255 and a timeout on purpose, and a check of the signed-in desktop.
+    end with 0, 7, a throw, an exit code over 255 and a timeout on purpose, a check of the signed-in desktop, and then
+    one visit that is killed.
   - Steps: wait for a turn, start, copy in, `--setup` over SSH, `--test` on the signed-in desktop (needs `win autologon
     on`), fetch, clean up, shut down. Both scripts start in `C:/Users/lab/visit`, where the `--put` files are too, and
     leave what they want to keep in its `results` folder. The folder is deleted at the end. A script reports a failure
@@ -163,12 +164,28 @@ form that always works, from this checkout, is `node bin/labkit.mjs <command>` (
     of the whole unit, a harness that kills the cgroup) leaves the guest on: run `win down`.
   - If the guest is still on at the end, or virsh can't say, the visit fails at `shutdown` and says to run `win down`.
   - `--keep NEXT` leaves the guest running and says that NEXT has to shut it down. The lock ends, and other visits
-    wait. NEXT either works by hand and runs `win down`, or runs `win visit --as NEXT`, which takes the guest over and
-    shuts it down at its end. A kept guest stays on until then, without a time limit, also after a failed script.
+    wait. It prints a token and writes it to the results folder's file `token`; give that to NEXT, who either works by
+    hand and runs `win down --token TOKEN`, or runs `win visit --as NEXT --token TOKEN`, which takes the guest over and
+    shuts it down at its end. Without the token, `win down` and `win destroy` refuse and a visit waits, even under the
+    same name. A token works once. A kept guest stays on without a time limit, also after a failed script; if NEXT is
+    gone, `win status` shows the token.
   - The guest limit and the memory rules are those of `win up`. If other guests start in the same seconds and pass the
     limit, the visit gives way and waits again. Every disk of the guest must be in the lab's pool.
   - The lab account's password is replaced in the output and the log; a fetched file that holds it as plain text is
     deleted and the visit fails. Archives are not looked into.
+- Windows, a cold copy: the guest can't have a snapshot, so before something that may break it (a power cut on purpose)
+  copy its disk while it is off. Ask the coordinating session first: it takes about 55 GB of the pool.
+  - `icesuite labkit win copy make` copies the disk byte for byte to `lab-icesuite-lab-win11dev.cold-YYYYMMDD.qcow2` in
+    the `VMDisks` pool, reads it back and compares. It refuses below 100 GB free, while the guest is on, and during a
+    visit. `win copy list` shows the copies.
+  - The firmware variables and the TPM state belong to root, so the copy does not hold them. `make` prints the one
+    `sudo` command with which the owner adds them, as `….state.tar` beside the copy, while the guest is still off.
+  - **Going back:** `win down`, then `win copy restore NAME`. It checks the copy, replaces the guest's disk and checks
+    that too; the copy stays. If it fails, run it again. If there is a `.state.tar`, it prints the owner's command to
+    put the firmware variables and the TPM state back; do that before the next start. Then `win up` and `win check`.
+  - Without a `.state.tar` the restored disk starts with the guest's present firmware variables and TPM state. That
+    is enough unless those were damaged too, or the disk is encrypted with BitLocker (`win ssh manage-bde -status`).
+  - `win copy delete NAME` once what it was made for has ended and the guest's disk check is clean.
 - Windows, USB devices: `icesuite labkit win usb attach HOST:PORT` shows Windows a USB device that another lab guest
   offers with `usbredirect` (InputCaps' simulated pads); `win usb detach` takes it away.
   - Start `usbredirect` in the other guest before every attach: it ends with each connection. If nothing listens, attach

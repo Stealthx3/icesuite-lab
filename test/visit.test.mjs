@@ -106,7 +106,7 @@ test('two visits at once: the second waits for the first, and up and down refuse
   const one = l.start(l.args('One')); await l.until('setup', () => l.did().includes('setup'));
   const two = l.start(l.args('Two')); await l.until('waiting', () => /waiting: a visit by One/.test(two.out));
   for (const c of ['up', 'down', 'destroy', 'provision', 'check', 'autologon off']) { const r = l.run(...c.split(' ')); assert.equal(r.status, 1); assert.match(r.out, /belongs to a visit by One/); }
-  assert.match(l.run('status').out, /visit: by One/); assert.equal(l.on(), true);
+  assert.match(l.run('status').out, /in use: a visit by One/); assert.equal(l.on(), true);
   fs.writeFileSync(l.f('go'), '');
   assert.equal((await one.done).status, 0); assert.equal((await two.done).status, 0);
   const each = 'start setup test fetch cleanup down'; assert.equal(l.did(), `${each} ${each}`);
@@ -217,16 +217,33 @@ test('--keep: the guest stays on for the named session alone, which takes it ove
   assert.equal(l.on(), true); assert.equal(l.locked(), false); assert.match(l.run('status').out, /kept running for Two by One/);
   const other = l.visit('Three', '--wait', '0');
   assert.equal(other.status, 75); assert.match(other.out, /kept running for Two by One/); assert.equal(l.on(), true);
-  const two = l.visit('Two');
+  const again = l.visit('Two', '--wait', '0');   // the right name, but no token: a second run must not take the first one's guest
+  assert.equal(again.status, 75, again.out); assert.equal(l.on(), true);
+  const token = l.read('out-One/token').trim(); assert.match(l.run('status').out, new RegExp(`win down --token ${token}`));
+  const two = l.visit('Two', '--token', token);
   assert.equal(two.status, 0, two.out); assert.match(two.out, /taking over the guest kept running for Two by One/); assert.equal(l.on(), false);
   assert.equal(l.did(), 'start setup test fetch cleanup setup test fetch cleanup down');
 });
 
-test('--keep: win down ends it, and an old handover never covers a later start', (t) => {
-  const l = lab(t); l.visit('One', '--keep', 'Two');
-  assert.equal(l.run('down').status, 0); assert.equal(l.on(), false);
+test('--keep: only the token lets win down or destroy end it, so no waiting visit slips in between', async (t) => {
+  const l = lab(t); l.visit('One', '--keep', 'One'); const token = l.read('out-One/token').trim();
+  const three = l.start(l.args('Three')); await l.until('waiting', () => /waiting:/.test(three.out));
+  for (const a of [['down'], ['destroy'], ['down', '--token', '000000000000']]) {
+    const r = l.run(...a); assert.equal(r.status, 1, r.out); assert.match(r.out, /refused: the guest is kept running for One by One/); assert.ok(!r.out.includes(token));
+  }
+  assert.equal(l.run('down', token).status, 2); assert.equal(l.on(), true); assert.equal(l.did(), 'start setup test fetch cleanup');
+  assert.equal(l.run('down', '--token', token).status, 0);
+  assert.equal((await three.done).status, 0);
+});
+
+test('a token works once, and never for a later start of the guest', (t) => {
+  const l = lab(t); l.visit('One', '--keep', 'Two'); const token = l.read('out-One/token').trim();
+  assert.equal(l.visit('Two', '--token', token, '--keep', 'Two').status, 0); assert.notEqual(l.read('out-Two/token').trim(), token);
+  const r = l.visit('Three', '--token', token); assert.equal(r.status, 1, r.out); assert.match(r.out, /no guest is kept with this token/); assert.equal(l.on(), true);
   const m = lab(t); m.visit('One', '--keep', 'Two'); fs.appendFileSync(m.f('starts'), 'x\n');   // shut down and started by hand
-  const r = m.visit('Two', '--wait', '0'); assert.equal(r.status, 75, r.out); assert.equal(m.on(), true);
+  const s = m.visit('Two', '--token', m.read('out-One/token').trim()); assert.equal(s.status, 1, s.out); assert.equal(m.on(), true);
+  assert.equal(m.run('down').status, 0);
+  const o = lab(t); const u = o.visit('One', '--token', token); assert.equal(u.status, 1, u.out); assert.equal(o.did(), '');
 });
 
 test('--keep after a failed test still hands the guest on, with the failure as exit code', (t) => {
