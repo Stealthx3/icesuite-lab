@@ -148,6 +148,11 @@ test('the shutdown reports success, but the guest is still on: the visit fails',
   const r = l.visit('One'); assert.equal(r.status, 1, r.out); assert.match(r.out, /FAILED at shutdown/); assert.match(r.out, /run win down/);
 });
 
+test('a marker that says nothing is no reason to call the guest somebody else\'s', (t) => {
+  const l = lab(t); l.hook('cleanup', ': > "$D/icesuite-lab/win11-dev/visit/run"');
+  const r = l.visit('One'); assert.equal(r.status, 1, r.out); assert.match(r.out, /can't tell whether the guest this visit started is still running/);
+});
+
 test('--keep, but the guest went off during the visit: a failure, not a handover', (t) => {
   const l = lab(t); l.hook('cleanup', 'rm -f "$D/on"');
   const r = l.visit('One', '--keep', 'Two'); assert.equal(r.status, 1, r.out); assert.match(r.out, /FAILED at keep/); assert.doesNotMatch(r.out, /STILL RUNNING/);

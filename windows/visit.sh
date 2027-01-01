@@ -100,6 +100,10 @@ visit_signal() { # a signal ends the visit: remembered here, acted on between st
 }
 visit_ok() { [ -z "$VISIT_FAILED" ] && [ -z "$VISIT_SIGNAL" ]; }
 
+# The marker of what this visit started: no, "starting PID" or "ours RUN". Replaced whole, because the closer may read
+# it at any moment: read half written, it made the closer leave the guest on.
+visit_mark() { echo "$1" > "$VISIT_DIR/run.new"; mv "$VISIT_DIR/run.new" "$VISIT_DIR/run"; }
+
 # Whose the guest's current start is. VISIT_GUEST: ours (this visit started it or took it over), other, off, or
 # unknown (virsh gives no answer, or the start was cut off). Only "ours" is this visit's to shut down.
 visit_verdict() {
@@ -108,15 +112,15 @@ visit_verdict() {
   case "$id:$run" in
     -*) VISIT_GUEST=off ;;
     "$id:ours $id") VISIT_GUEST=ours ;;
-    *:"ours unknown"|*:starting*) ;;
+    *:"ours unknown"|*:starting*|*:) ;;   # an empty marker says nothing
     *) VISIT_GUEST=other ;;
   esac
 }
 visit_start() { # its own step, so it also finishes when the visit is killed meanwhile
   local id
-  echo "starting $BASHPID" > "$VISIT_DIR/run"
-  if V start "$WIN_GUEST" >/dev/null; then id="$(visit_run_id)" || id=unknown; echo "ours $id" > "$VISIT_DIR/run"
-  else echo no > "$VISIT_DIR/run"; return 1; fi
+  visit_mark "starting $BASHPID"
+  if V start "$WIN_GUEST" >/dev/null; then id="$(visit_run_id)" || id=unknown; visit_mark "ours $id"
+  else visit_mark no; return 1; fi
 }
 visit_closer() { # visit_closer PARENT
   local ppid run pid
@@ -137,7 +141,7 @@ visit_closer() { # visit_closer PARENT
   [ "$VISIT_GUEST" = off ] || echo "visit: ended early; the guest is on or its state is unknown ($VISIT_GUEST): run win down"
 }
 visit_arm() {
-  echo no > "$VISIT_DIR/run"
+  visit_mark no
   set -m
   visit_closer "$$" </dev/null >>"$VISIT_LOG" 2>&1 &
   VISIT_CLOSER=$!; set +m
@@ -154,7 +158,7 @@ visit_shutdown() { # the guest is off at the end, or the visit fails and says so
     visit_step shutdown 900 finish cmd_down; visit_verdict
   done
   case "$VISIT_GUEST" in
-    off) echo no > "$VISIT_DIR/run"; return 0 ;;
+    off) visit_mark no; return 0 ;;
     ours) visit_say "THE GUEST IS STILL RUNNING: run win down" ;;
     other) visit_say "the running guest is no longer the one this visit started: left alone. Whoever started it has to run win down" ;;
     *) visit_say "can't tell whether the guest this visit started is still running: run win down" ;;
@@ -259,7 +263,7 @@ cmd_visit() {
     visit_arm
     if [ "$VISIT_TURN" = take ]; then
       visit_say "taking over the guest $(visit_kept_text); this visit now shuts it down${keep:+, or hands it on to $keep}"
-      echo "ours $(sed -n 4p "$VISIT_DIR/kept")" > "$VISIT_DIR/run"; rm -f "$VISIT_DIR/kept"; token=''; ready=1; break
+      visit_mark "ours $(sed -n 4p "$VISIT_DIR/kept")"; rm -f "$VISIT_DIR/kept"; token=''; ready=1; break
     fi
     visit_step disk 60 finish visit_disk
     (( VISIT_RC == 0 )) || break
