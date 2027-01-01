@@ -31,7 +31,8 @@ function lab(t, { guests = 0, freeMb = 60000, maxGuests = 4, disk = '/pool/VMDis
   // the hooks: a file hook-NAME in the fake lab is run at that moment
   put('virsh', `case "$*" in
   *"qemu:///system list"*) cat "$D/others"; [ ! -e "$D/on" ] || echo lab-icesuite-lab-win11dev;;
-  *domid*) [ -e "$D/on" ] && wc -l < "$D/starts" || echo -;;
+  *domid*) if [ -s "$D/no-domid" ]; then sed -i 1d "$D/no-domid"; exit 1; fi; [ -e "$D/on" ] && wc -l < "$D/starts" || echo -;;
+  *dominfo*) [ ! -e "$D/stays" ] || exit 1;;
   *domstate*) [ -e "$D/on" ] && echo running || echo "shut off";;
   *domifaddr*) [ ! -e "$D/on" ] || echo "vnet0 mac ipv4 192.0.2.10/24";;
   *pool-dumpxml*) echo "<path>/pool/VMDisks</path>";;
@@ -46,7 +47,7 @@ case "$c" in
   *"shutdown /s"*) echo down >> "$D/did"; rm -f "$D/on";;
   *setup.ps1*) echo setup >> "$D/did"; [ ! -e "$D/hook-setup" ] || . "$D/hook-setup";;
   desktop*check.ps1*) echo test >> "$D/did"; [ ! -e "$D/hook-test" ] || . "$D/hook-test";;
-  *"foreach"*) echo cleanup >> "$D/did";;
+  *"foreach"*) echo cleanup >> "$D/did"; [ ! -e "$D/hook-cleanup" ] || . "$D/hook-cleanup";;
 esac; exit 0`);
   put('scp', `d="\${*: -1}"
 case "$d" in *@*) echo "put $*" >> "$D/scp";;
@@ -60,7 +61,7 @@ case "$d" in *@*) echo "put $*" >> "$D/scp";;
     r.done = new Promise((res) => p.on('close', (status) => res({ status, out: r.out })));
     return r;
   };
-  const run = (...a) => { const r = spawnSync('bash', [script, ...a], { env, encoding: 'utf8', timeout: 60000 }); return { status: r.status, out: r.stdout + r.stderr }; };
+  const run = (...a) => { const r = spawnSync('bash', [script, ...a], { env, cwd: dir, encoding: 'utf8', timeout: 60000 }); return { status: r.status, out: r.stdout + r.stderr }; };
   const until = async (what, ok) => { for (let i = 0; i < 300; i++) { if (ok()) return; await delay(50); } assert.fail(`never: ${what}`); };
   return {
     f, args, start, run, until, others,
@@ -104,7 +105,7 @@ test('two visits at once: the second waits for the first, and up and down refuse
   const l = lab(t); l.hook('setup', 'while [ ! -e "$D/go" ]; do /usr/bin/sleep 0.05; done');
   const one = l.start(l.args('One')); await l.until('setup', () => l.did().includes('setup'));
   const two = l.start(l.args('Two')); await l.until('waiting', () => /waiting: a visit by One/.test(two.out));
-  for (const c of ['up', 'down', 'destroy']) { const r = l.run(c); assert.equal(r.status, 1); assert.match(r.out, /belongs to a visit by One/); }
+  for (const c of ['up', 'down', 'destroy', 'provision', 'check', 'autologon off']) { const r = l.run(...c.split(' ')); assert.equal(r.status, 1); assert.match(r.out, /belongs to a visit by One/); }
   assert.match(l.run('status').out, /visit: by One/); assert.equal(l.on(), true);
   fs.writeFileSync(l.f('go'), '');
   assert.equal((await one.done).status, 0); assert.equal((await two.done).status, 0);
@@ -126,7 +127,30 @@ test('somebody else starts the guest at the same moment: the visit leaves it alo
 test('the guest was restarted by somebody during the visit: it is left on', (t) => {
   const l = lab(t); l.hook('test', 'echo x >> "$D/starts"');
   const r = l.visit('One');
-  assert.match(r.out, /no longer the one this visit started: left alone/); assert.equal(l.on(), true);
+  assert.match(r.out, /no longer the one this visit started: left alone/); assert.equal(l.on(), true); assert.equal(r.status, 1);
+});
+
+test('virsh fails for a moment at the end: the guest is shut down all the same', (t) => {
+  const l = lab(t); l.hook('fetch', 'printf "x\\nx\\nx\\n" > "$D/no-domid"');
+  const r = l.visit('One'); assert.equal(r.status, 0, r.out); assert.equal(l.on(), false);
+});
+
+test('virsh keeps failing at the end: the visit fails and says the guest may be on', (t) => {
+  for (const more of [[], ['--keep', 'Two']]) {
+    const l = lab(t); l.hook('fetch', 'yes | head -1000 > "$D/no-domid"');
+    const r = l.visit('One', ...more);
+    assert.equal(r.status, 1, r.out); assert.match(r.out, /FAILED at shutdown, exit 1/); assert.match(r.out, /run win down/); assert.doesNotMatch(r.out, /STILL RUNNING/);
+  }
+});
+
+test('the shutdown reports success, but the guest is still on: the visit fails', (t) => {
+  const l = lab(t); l.hook('fetch', 'touch "$D/stays"');
+  const r = l.visit('One'); assert.equal(r.status, 1, r.out); assert.match(r.out, /FAILED at shutdown/); assert.match(r.out, /run win down/);
+});
+
+test('--keep, but the guest went off during the visit: a failure, not a handover', (t) => {
+  const l = lab(t); l.hook('cleanup', 'rm -f "$D/on"');
+  const r = l.visit('One', '--keep', 'Two'); assert.equal(r.status, 1, r.out); assert.match(r.out, /FAILED at keep/); assert.doesNotMatch(r.out, /STILL RUNNING/);
 });
 
 test("the lab's limits: a fourth guest needs 32 GB, a fifth never starts, and disks stay in the pool", (t) => {
@@ -168,6 +192,19 @@ test('SIGKILL while the guest is starting: it is still shut down', async (t) => 
   assert.equal(l.on(), false);
 });
 
+test('SIGKILL during a slow start: the closer waits as long as the start takes', async (t) => {
+  const l = lab(t); l.hook('start', 'touch "$D/starting"; /usr/bin/sleep 4');   // the fake sleep makes 60 waits about 1.5 s
+  const v = l.start(l.args('One')); await l.until('starting', () => fs.existsSync(l.f('starting')));
+  v.p.kill('SIGKILL'); await l.until('started', () => l.did().startsWith('start')); await l.until('shut down', () => l.did() === 'start down' && !l.locked());
+  assert.equal(l.on(), false);
+});
+
+test('SIGKILL while virsh gives no answer for a while: the closer keeps asking', async (t) => {
+  const l = lab(t); l.hook('setup', 'yes | head -15 > "$D/no-domid"; while [ -e "$D/on" ]; do /usr/bin/sleep 0.05; done');
+  const v = l.start(l.args('One')); await l.until('setup', () => fs.existsSync(l.f('no-domid')));
+  v.p.kill('SIGKILL'); await l.until('shut down', () => !l.on() && !l.locked());
+});
+
 test('SIGKILL while waiting: the lock is free and nothing was touched', async (t) => {
   const l = lab(t); l.turnOn();
   const v = l.start(l.args('One')); await l.until('waiting', () => /waiting:/.test(v.out));
@@ -204,6 +241,12 @@ test("the password never reaches the output, the log or the results", (t) => {
   assert.equal(r.status, 1, r.out); assert.match(r.out, /it is \[password removed\]\./); assert.match(r.out, /deleted results\/leak\.txt/);
   assert.match(r.out, /FAILED at fetch/); assert.equal(fs.existsSync(l.f('out-One/results/leak.txt')), false);
   for (const text of [r.out, l.read('out-One/visit.log'), l.read('ssh')]) assert.ok(!text.includes(PASSWORD));
+});
+
+test('paths may be relative, hold a colon or begin with a dash', (t) => {
+  const l = lab(t); fs.mkdirSync(l.f('-a:b')); fs.writeFileSync(l.f('-a:b/go.ps1'), '');
+  const r = l.run('visit', '--as', 'One', '--results', '-out', '--setup', '-a:b/go.ps1');
+  assert.equal(r.status, 0, r.out); assert.ok(l.read('scp').includes(l.f('-a:b/go.ps1'))); assert.equal(l.read('-out/results/result.txt'), 'fine\n');
 });
 
 test('wrong arguments start nothing', (t) => {

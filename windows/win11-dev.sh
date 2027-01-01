@@ -319,8 +319,8 @@ main() {
   case "$c" in
     build) cmd_build "$@" ;;
     finish) cmd_finish ;;
-    provision) cmd_provision ;;
-    check) cmd_check ;;
+    provision) visit_free; cmd_provision ;;
+    check) visit_free; cmd_check ;;
     up) visit_free; cmd_up ;;
     down) visit_free; cmd_down ;;
     destroy) visit_free; cmd_destroy ;;
@@ -331,7 +331,7 @@ main() {
     ssh) gssh "$@" ;;
     put) cmd_put "$@" ;;
     get) cmd_get "$@" ;;
-    autologon) cmd_autologon "$@" ;;
+    autologon) case "${1:-}" in on|off) visit_free ;; esac; cmd_autologon "$@" ;;
     usb) cmd_usb "$@" ;;
     desktop) cmd_desktop "$@" ;;
     view) exists && virt-manager --connect "$WIN_URI" --show-domain-console "$WIN_GUEST" >/dev/null 2>&1 & ;;
