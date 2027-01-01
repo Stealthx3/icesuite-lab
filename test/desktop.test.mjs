@@ -82,9 +82,10 @@ test('nobody signed in, somebody else, another machine: said, 125, nothing run',
   }
 });
 
-test('out of time: 124, and the task is removed', needsPwsh, (t) => {
+test('out of time: 124, its processes end with it, and the task is removed', needsPwsh, (t) => {
   const l = lab(t, { env: { FAKE_HANG: '1' } }); const r = l.run('--timeout', '1', "'x'");
   assert.equal(r.status, 124); assert.match(r.stderr, /stopped after 1 s/); assert.deepEqual(l.guest().tasks, {}); assert.deepEqual(l.left(), []);
+  assert.deepEqual(l.guest().log.filter((x) => x.startsWith('taskkill')), ['taskkill /T /F /PID 42']);
 });
 
 test("an old run's leftover is removed; a recent one and other tasks stay", needsPwsh, (t) => {

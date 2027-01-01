@@ -3,7 +3,12 @@
 function Read-Fake { Get-Content -Raw $env:FAKE_STATE | ConvertFrom-Json -AsHashtable }
 function Save-Fake($s) { $s | ConvertTo-Json -Depth 5 | Set-Content $env:FAKE_STATE }
 function Set-ExecutionPolicy { }
-function Get-CimInstance([string]$ClassName) { [pscustomobject]@{ UserName = (Read-Fake).console } }
+function Get-CimInstance([string]$ClassName, [string]$Filter) {
+  if ($ClassName -ne 'Win32_Process') { return [pscustomobject]@{ UserName = (Read-Fake).console } }
+  [pscustomobject]@{ ProcessId = 41; CommandLine = 'cmd.exe /c somebody else' }
+  foreach ($x in (Read-Fake).tasks.Values) { [pscustomobject]@{ ProcessId = 42; CommandLine = $x.Action } }
+}
+function taskkill.exe { $s = Read-Fake; $s.log += "taskkill $args"; Save-Fake $s }
 function New-ScheduledTaskAction([string]$Execute, [string]$Argument) { "$Execute $Argument" }
 function New-ScheduledTaskPrincipal([string]$UserId, [string]$LogonType, [string]$RunLevel) { "$UserId $LogonType $RunLevel" }
 function New-ScheduledTaskSettingsSet([switch]$AllowStartIfOnBatteries, [switch]$DontStopIfGoingOnBatteries, [int]$Priority, $ExecutionTimeLimit) { }

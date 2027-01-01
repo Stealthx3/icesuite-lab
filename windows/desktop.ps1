@@ -50,7 +50,10 @@ try {
     Start-Sleep -Milliseconds 500
   }
   if ($null -eq $result) {
-    Stop-ScheduledTask -TaskName $name
+    # Stopping the task would leave running what its command started, so the whole process tree ends first.
+    Get-CimInstance -ClassName Win32_Process -Filter "Name = 'cmd.exe'" | Where-Object { "$($_.CommandLine)".Contains($script) } |
+      ForEach-Object { taskkill.exe /T /F /PID $_.ProcessId | Out-Null }
+    Stop-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
     Tell "stopped after $Seconds s; the output so far:"; $code = 124
   } elseif ($result -ge 0 -and $result -le 255) { $code = [int]$result }
   else { Tell ('the command ended with exit code 0x{0:X8}; ssh carries 0 to 255 only, so this is 1' -f ($result -band 0xFFFFFFFFL)); $code = 1 }

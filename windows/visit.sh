@@ -216,7 +216,13 @@ visit_crowded() { # other guests that started while ours did: more than the lab 
 }
 
 visit_script() { # the command that runs FILE.ps1 in the visit's folder; Windows' exit codes outside 0-255 become 1
-  echo "Set-Location '$1'; powershell -NoProfile -ExecutionPolicy Bypass -File '.\\$2'; \$c = \$LASTEXITCODE; if (\$c -lt 0 -or \$c -gt 255) { Write-Output \"exit code \$c, passed on as 1\"; \$c = 1 }; exit \$c"
+  echo "Set-Location '$1'; powershell -NoProfile -ExecutionPolicy Bypass -File '.\\$2'; \$c = \$LASTEXITCODE; $VISIT_CODES"
+}
+VISIT_CODES='if ($c -lt 0 -or $c -gt 255) { Write-Output "exit code $c, passed on as 1"; $c = 1 }; exit $c'
+# The same over SSH, where the time limit has to be kept in the guest: a closed connection does not end the script,
+# which would go on working and hold the visit's folder. The script ends with everything it started.
+visit_script_ssh() { # visit_script_ssh FOLDER FILE SECONDS
+  echo "\$p = Start-Process powershell -WorkingDirectory '$1' -NoNewWindow -PassThru -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', '.\\$2'; \$null = \$p.Handle; if (-not \$p.WaitForExit($3 * 1000)) { taskkill /T /F /PID \$p.Id | Out-Null; \$null = \$p.WaitForExit(10000); Write-Output 'stopped after $3 s'; exit 124 }; \$p.WaitForExit(); \$c = \$p.ExitCode; $VISIT_CODES"
 }
 visit_fetch() { # visit_fetch GUEST_FOLDER RESULTS
   local rc=0
@@ -291,7 +297,7 @@ cmd_visit() {
     if visit_ok; then
       visit_step prepare 120 stop gssh "\$ErrorActionPreference = 'Stop'; if (Test-Path '$dir') { Remove-Item -Recurse -Force '$dir' }; New-Item -ItemType Directory -Force '$dir/results' | Out-Null"
       ! visit_ok || visit_step copy 1800 stop cmd_put ${setup:+"$setup"} ${test:+"$test"} ${puts[@]+"${puts[@]}"} "$dir"
-      [ -z "$setup" ] || ! visit_ok || visit_step setup "$secs" stop gssh "$(visit_script "$dir" "$(basename "$setup")")"
+      [ -z "$setup" ] || ! visit_ok || visit_step setup $((secs + 120)) stop gssh "$(visit_script_ssh "$dir" "$(basename "$setup")" "$secs")"
       if [ -n "$test" ] && visit_ok; then
         visit_step sign-in 200 stop wait_for 180 "a signed-in desktop (win autologon on)" probe 'if ((Get-CimInstance Win32_ComputerSystem).UserName) { exit 0 } else { exit 1 }'
         ! visit_ok || visit_step test $((secs + 120)) stop cmd_desktop --timeout "$secs" "$(visit_script "$dir" "$(basename "$test")")"

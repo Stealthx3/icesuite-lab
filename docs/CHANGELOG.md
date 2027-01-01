@@ -11,6 +11,7 @@
 - Windows: `windows/visit-proof.sh`: proves `win visit` on the real guest, each exit code on purpose and the signed-in desktop.
 - Windows: `win visit --keep` hands the guest on with a token; `win down`, `win destroy` and the next visit need it.
 - Windows: `win copy make|list|restore|delete`: a checked cold copy of the guest's disk in the lab's pool, and the way back.
+- Windows: a `win visit` setup script or a `win desktop` command that runs over its time now ends in the guest too, with what it started; it used to go on there and block the next visit.
 
 ## [1.0.0] - 2026-12-27
 

@@ -45,7 +45,7 @@ while read -r part how want step <&3; do
   [ "$rc" = "$want" ] || wrong "case $part $how: exit $rc, expected $want"
   failed="$(sed -n 's/^visit: step \(.*\) failed, exit .*/\1/p' "$log" | paste -sd, -)"
   [ "${failed:--}" = "$step" ] || wrong "case $part $how: failed steps '${failed:--}', expected '$step'"
-  [ "$(tr -d '\r' < "$dir/out/results/setup.txt" 2>/dev/null)" = "session 0" ] || wrong "case $part $how: setup.txt did not come home from session 0"
+  [ "$(tr -d '\r' 2>/dev/null < "$dir/out/results/setup.txt")" = "session 0" ] || wrong "case $part $how: setup.txt did not come home from session 0"
   if [ "$step" = setup ]; then [ ! -e "$dir/out/results/test.txt" ] || wrong "case $part $how: the test ran after a failed setup"
   else [ -s "$dir/out/results/test.txt" ] || wrong "case $part $how: test.txt did not come home"; fi
   if [ "$how" = hang ]; then grep -q 'stopped after 20 s' "$log" || wrong "case $part $how: the log does not say it was stopped"; fi

@@ -7,6 +7,6 @@ Write-Output 'setup ran'
 if ($part -ne 'setup') { exit 0 }
 switch ($how) {
   'throw' { throw 'thrown on purpose' }
-  'hang' { Start-Sleep 300; exit 0 }
+  'hang' { Start-Process powershell -NoNewWindow -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 300'; Start-Sleep 300; exit 0 }   # with a child, which has to end too
   default { exit [int]$how }
 }

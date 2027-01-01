@@ -143,10 +143,13 @@ form that always works, from this checkout, is `node bin/labkit.mjs <command>` (
   icesuite labkit win visit --as DisplayCaps --results ./out --setup build.ps1 --test live.ps1 --put src.tgz
   ```
 
-  - **Not proven on the real guest yet** (31 Dec 2026): tested with fakes only. Don't rely on it before
-    `windows/visit-proof.sh OUT_DIR` has passed there once, watched: nine short visits in one start of the guest that
-    end with 0, 7, a throw, an exit code over 255 and a timeout on purpose, a check of the signed-in desktop, and then
-    one visit that is killed.
+  - Proven on the real guest on 1 Jan 2027, watched, with `windows/visit-proof.sh OUT_DIR`: nine short visits in one
+    start of the guest that end with 0, 7, a throw, an exit code over 255 and a timeout on purpose, a check of the
+    signed-in desktop, and then one visit that is killed. Run it again after a change to the visit or to `win desktop`.
+  - A script over its time ends with the processes it started, as long as their parents still run. One that was
+    detached goes on, and may hold the visit's folder until the guest is off.
+  - On the desktop, `--test` (like `win desktop`) opens an empty console window that covers much of the screen while
+    it runs: bring the window under test to the front, or minimise the console.
   - Steps: wait for a turn, start, copy in, `--setup` over SSH, `--test` on the signed-in desktop (needs `win autologon
     on`), fetch, clean up, shut down. Both scripts start in `C:/Users/lab/visit`, where the `--put` files are too, and
     leave what they want to keep in its `results` folder. The folder is deleted at the end. A script reports a failure
