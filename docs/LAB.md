@@ -143,6 +143,9 @@ form that always works, from this checkout, is `node bin/labkit.mjs <command>` (
   icesuite labkit win visit --as DisplayCaps --results ./out --setup build.ps1 --test live.ps1 --put src.tgz
   ```
 
+  - **Not proven on the real guest yet** (31 Dec 2026): tested with fakes only. Don't rely on it before
+    `windows/visit-proof.sh OUT_DIR` has passed there once, watched: nine short visits in one start of the guest that
+    end with 0, 7, a throw, an exit code over 255 and a timeout on purpose, and a check of the signed-in desktop.
   - Steps: wait for a turn, start, copy in, `--setup` over SSH, `--test` on the signed-in desktop (needs `win autologon
     on`), fetch, clean up, shut down. Both scripts start in `C:/Users/lab/visit`, where the `--put` files are too, and
     leave what they want to keep in its `results` folder. The folder is deleted at the end. A script reports a failure
