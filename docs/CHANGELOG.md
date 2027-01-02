@@ -12,6 +12,7 @@
 - Windows: `win visit --keep` hands the guest on with a token; `win down`, `win destroy` and the next visit need it.
 - Windows: `win copy make|list|restore|delete`: a checked cold copy of the guest's disk in the lab's pool, and the way back.
 - Windows: a `win visit` setup script or a `win desktop` command that runs over its time now ends in the guest too, with what it started; it used to go on there and block the next visit.
+- Windows: `win down` and `win destroy` end with an error when virsh can't describe the guest or gives no answer; that used to pass for "not built", exit 0, with the guest still on.
 
 ## [1.0.0] - 2026-12-27
 

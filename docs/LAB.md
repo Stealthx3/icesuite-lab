@@ -166,6 +166,11 @@ form that always works, from this checkout, is `node bin/labkit.mjs <command>` (
     the visit is killed; the lock ends when that shutdown is done. Something that kills both at once (`systemctl stop`
     of the whole unit, a harness that kills the cgroup) leaves the guest on: run `win down`.
   - If the guest is still on at the end, or virsh can't say, the visit fails at `shutdown` and says to run `win down`.
+  - `win down` ends with 0 only when the guest is off or was never built. Otherwise it ends with 1, and its last line says
+    why: who has the guest and since when, that Windows did not shut down, or that virsh gives no answer. A script has
+    to look at the exit code: `win down | tail -1` ends with `tail`'s, unless `set -o pipefail` is on.
+  - A visit or a copy whose process is gone holds nothing: the kernel drops its lock. Only a handover with `--keep`
+    outlives its process, on purpose, and only until the guest goes off.
   - `--keep NEXT` leaves the guest running and says that NEXT has to shut it down. The lock ends, and other visits
     wait. It prints a token and writes it to the results folder's file `token`; give that to NEXT, who either works by
     hand and runs `win down --token TOKEN`, or runs `win visit --as NEXT --token TOKEN`, which takes the guest over and
@@ -188,6 +193,12 @@ form that always works, from this checkout, is `node bin/labkit.mjs <command>` (
     put the firmware variables and the TPM state back; do that before the next start. Then `win up` and `win check`.
   - Without a `.state.tar` the restored disk starts with the guest's present firmware variables and TPM state. That
     is enough unless those were damaged too, or the disk is encrypted with BitLocker (`win ssh manage-bde -status`).
+  - **The copy of 1 January 2027:** `lab-icesuite-lab-win11dev.cold-20270101`, disk only, without firmware variables and
+    TPM state. It equals the guest's disk byte for byte (SHA-256) and `qemu-img check` found no errors; the checksum and
+    the guest's definition lie beside it as `.sha256` and `.xml`, which `win copy delete` leaves there. Nobody has started
+    Windows from it. To do that: `win down`, `win copy restore lab-icesuite-lab-win11dev.cold-20270101`, `win up`, `win
+    check`. This replaces the guest's present disk, and Windows starts with the present firmware variables and TPM
+    state. Its disk is encrypted, but BitLocker's protection was off, so it should need no key from the TPM.
   - `win copy delete NAME` once what it was made for has ended and the guest's disk check is clean.
 - Windows, USB devices: `icesuite labkit win usb attach HOST:PORT` shows Windows a USB device that another lab guest
   offers with `usbredirect` (InputCaps' simulated pads); `win usb detach` takes it away.
