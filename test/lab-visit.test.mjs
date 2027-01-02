@@ -34,7 +34,8 @@ function lab(t, { guests = 0, freeMb = 60000, maxGuests = 4, diskGb = 200, other
   put('sudo', 'while [[ "$1" == *=* ]]; do export "$1"; shift; done; exec "$@"');
   put('apt-get', 'echo "apt-get $*" >> "$D/did"; [ ! -e "$D/hook-apt" ] || . "$D/hook-apt"; [ "$1" != install ] || echo "ii  xvfb 2.0" >> "$D/installed"');
   put('dpkg-query', 'echo "ii  bash 1.0"; echo "rc  gone 1.0"; cat "$D/installed" 2>/dev/null; exit 0');
-  put('virsh', `case "$*" in
+  put('virsh', `for u in system session; do case "$*" in *"qemu:///$u list --name"*) [ ! -e "$D/mute-$u" ] || exit 1;; esac; done
+case "$*" in
   *"qemu:///system list --all"*) [ ! -e "$D/silent" ] || exit 1;;
   *"qemu:///system list"*) cat "$D/others"; [ ! -e "$D/on" ] || echo ${GUEST};;
   *"qemu:///session list"*) cat "$D/session" 2>/dev/null;;
@@ -142,6 +143,15 @@ test('only IceSuite guests take a place, of the system and of the user', (t) => 
   const r = l.visit('One', ...l.ok, '--wait', '0'); assert.equal(r.status, 75, r.out);
   assert.match(r.out, /no guest place: 4 of 4 taken \(lab-icetest-0 lab-icetest-1 argosy-lab-fedora-kde lab-audiocaps-main\)/);
 });
+
+for (const uri of ['system', 'session']) {
+  test(`no answer from virsh on qemu:///${uri}: the visit waits, and gives way if it already started`, (t) => {
+    const l = lab(t); l.write(`mute-${uri}`, ''); const why = new RegExp(`virsh gives no answer on qemu:///${uri}, so the running guests can't be counted`);
+    const r = l.visit('One', ...l.ok, '--wait', '0'); assert.equal(r.status, 75, r.out); assert.match(r.out, why); assert.equal(l.did(), '');
+    fs.rmSync(l.f(`mute-${uri}`)); l.write('hook-start', `touch "$D/mute-${uri}"`);
+    const s = l.visit('Two', ...l.ok, '--wait', '0'); assert.equal(s.status, 75, s.out); assert.match(s.out, /counted: giving way/); assert.match(s.out, why); assert.equal(l.did(), 'start down'); assert.equal(l.on(), false);
+  });
+}
 
 test('two visits at once: the second waits for the first and names it', async (t) => {
   const l = lab(t); const one = l.start('One', ...l.step('hold', 'while [ ! -e "$OLDPWD/go" ] && [ ! -e ../../go ]; do /usr/bin/sleep 0.05; done'));

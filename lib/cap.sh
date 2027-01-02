@@ -26,8 +26,15 @@ suite_only() { # names on stdin -> those that count (CAP_GUEST itself never does
   done
 }
 count_suite() { suite_only | wc -l; }   # names on stdin -> how many count
-suite_running() { for u in qemu:///system qemu:///session; do virsh -c "$u" list --name 2>/dev/null; done | suite_only; }
-suite_active() { suite_running | wc -l; } # IceSuite guests holding memory on either URI
+suite_running() { # the IceSuite guests holding memory on either URI; fails, and names the URI, if one gives no answer
+  local u names all=''
+  for u in qemu:///system qemu:///session; do
+    names="$(virsh -c "$u" list --name 2>/dev/null)" || { echo "virsh gives no answer on $u" >&2; return 1; }
+    all+="$names"$'\n'
+  done
+  suite_only <<< "$all"
+}
+suite_active() { local names; names="$(suite_running)" || return 1; grep -c . <<< "$names" || true; } # how many; fails like suite_running
 lab_setting() { # lab_setting VARIABLE KEY DEFAULT: the environment, else machine.json's lab.KEY, else the default (as devkit does)
   local m="${XDG_CONFIG_HOME:-$HOME/.config}/icesuite/machine.json" v="${!1:-}"
   [ -n "$v" ] || v="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("lab", {}).get(sys.argv[2], ""))' "$m" "$2" 2>/dev/null)" || true
@@ -36,11 +43,14 @@ lab_setting() { # lab_setting VARIABLE KEY DEFAULT: the environment, else machin
 }
 # The guest limit and the memory rule of devkit's lab.sh (check_guests, check_ram): under maxGuests, and the reserve
 # still free after this guest. A guest beyond the third also needs 32 GB available (the owner, 31 Dec).
-# Sets CAP_N of CAP_MAX guests, CAP_AVAIL MB, CAP_NEED MB and CAP_RESERVE MB; fails if this guest may not start now.
+# Sets CAP_N of CAP_MAX guests (CAP_NAMES), CAP_AVAIL MB, CAP_NEED MB and CAP_RESERVE MB; fails if this guest may not
+# start now. Guests that can't be counted are a refusal too, with the reason in CAP_WHY.
 cap_look() { # cap_look RAM_MB
-  CAP_N="$(suite_active)"; CAP_MAX="$(lab_setting LAB_MAX_GUESTS maxGuests 3)"; CAP_RESERVE="$(lab_setting LAB_HOST_RESERVE_MB hostReserveMb 4096)"
+  CAP_WHY='' CAP_N=0; CAP_MAX="$(lab_setting LAB_MAX_GUESTS maxGuests 3)"; CAP_RESERVE="$(lab_setting LAB_HOST_RESERVE_MB hostReserveMb 4096)"
   CAP_AVAIL="$(awk '/^MemAvailable/ {print int($2/1024)}' "${LAB_MEMINFO:-/proc/meminfo}")"
   CAP_NEED=$(( $1 + CAP_RESERVE ))
+  CAP_NAMES="$(suite_running 2>&1)" || { CAP_WHY="$CAP_NAMES" CAP_NAMES=''; return 1; }
+  CAP_N="$(grep -c . <<< "$CAP_NAMES")" || true
   (( CAP_N < 3 || CAP_NEED >= 32768 )) || CAP_NEED=32768
   (( CAP_N < CAP_MAX && CAP_AVAIL >= CAP_NEED ))
 }

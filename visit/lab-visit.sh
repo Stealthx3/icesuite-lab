@@ -103,7 +103,8 @@ lab_load() { # after lab_config: the shared parts, with this guest's own state f
     fi
     cap_look "$GUEST_MB" || true
     VISIT_OTHERS="$CAP_N" VISIT_FREE_MB="$CAP_AVAIL" mb="$CAP_AVAIL MB available, $CAP_NEED needed"
-    (( CAP_N < CAP_MAX )) || why+=("no guest place: $CAP_N of $CAP_MAX taken ($(suite_running | paste -sd' '))")
+    [ -z "$CAP_WHY" ] || why+=("$CAP_WHY, so the running guests can't be counted")
+    (( CAP_N < CAP_MAX )) || why+=("no guest place: $CAP_N of $CAP_MAX taken (${CAP_NAMES//$'\n'/ })")
     (( CAP_AVAIL >= CAP_NEED )) || why+=("memory: $mb")
     if ! free="$(pool_free)"; then why+=("disk: can't read the free space of $WIN_POOL")
     elif (( free < FREE_GB )); then why+=("disk: $free GB free in $WIN_POOL, $FREE_GB needed"); fi
@@ -225,7 +226,7 @@ main() {
     else
       [ -n "$VISIT_SIGNAL" ] || visit_nap 10
       visit_crowded || { ready=1; break; }
-      visit_say "other guests started meanwhile, more than the lab allows: giving way"
+      visit_say "$VISIT_WHY: giving way"
       visit_shutdown; tries=$((tries + 1))
       visit_ok || break
       (( tries < 3 )) || { visit_fail "room (gave way three times)" 75; break; }

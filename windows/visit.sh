@@ -192,7 +192,8 @@ visit_look() { # visit_look TOKEN
       else VISIT_WHY="the guest is running, started outside a visit"; fi ;;
     "shut off")
       rm -f "$VISIT_DIR/kept"
-      VISIT_OTHERS="$(suite_active)"; VISIT_FREE_MB="$(awk '/^MemAvailable/ {print int($2/1024)}' "${LAB_MEMINFO:-/proc/meminfo}")"
+      VISIT_OTHERS="$(suite_active 2>/dev/null)" || VISIT_OTHERS=0   # then check_cap refuses
+      VISIT_FREE_MB="$(awk '/^MemAvailable/ {print int($2/1024)}' "${LAB_MEMINFO:-/proc/meminfo}")"
       if VISIT_WHY="$(check_cap 2>&1)"; then VISIT_TURN=start; else VISIT_WHY="${VISIT_WHY#win11-dev: }"; fi ;;
     *) VISIT_WHY="the guest's state is '${s:-unknown}'" ;;
   esac
@@ -211,8 +212,11 @@ visit_turn() { # visit_turn TOKEN END: returns with the lock held and VISIT_TURN
     visit_nap 30
   done
 }
-visit_crowded() { # other guests that started while ours did: more than the lab allows, so ours gives way
-  local n max; n="$(suite_active)"; max="$(lab_setting LAB_MAX_GUESTS maxGuests 3)"
+visit_crowded() { # other guests that started while ours did: more than the lab allows, so ours gives way; why in VISIT_WHY
+  local n='' max
+  for _ in 1 2 3 4 5; do n="$(suite_active 2>&1)" && break; VISIT_WHY="$n, so the running guests can't be counted"; n=''; sleep 1; done
+  [ -n "$n" ] || return 0
+  VISIT_WHY="other guests started meanwhile, more than the lab allows"; max="$(lab_setting LAB_MAX_GUESTS maxGuests 3)"
   (( n >= max || (n >= 3 && n > VISIT_OTHERS && VISIT_FREE_MB < 32768) ))
 }
 
@@ -285,7 +289,7 @@ cmd_visit() {
     else
       [ -n "$VISIT_SIGNAL" ] || visit_nap 10
       visit_crowded || { ready=1; break; }
-      visit_say "other guests started meanwhile, more than the lab allows: giving way"
+      visit_say "$VISIT_WHY: giving way"
       visit_shutdown; tries=$((tries + 1))
       visit_ok || break
       (( tries < 3 )) || { visit_fail "room (gave way three times)" 75; break; }

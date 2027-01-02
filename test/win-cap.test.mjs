@@ -8,7 +8,7 @@ import path from 'node:path';
 
 const root = new URL('..', import.meta.url).pathname;
 
-function up(t, { guests = 0, freeMb = 60000, lab, env = {}, onStart = '', addressAt = 1 } = {}) {
+function up(t, { guests = 0, freeMb = 60000, lab, env = {}, onStart = '', addressAt = 1, mute } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'win-cap-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const bin = path.join(dir, 'bin'); fs.mkdirSync(bin);
@@ -18,6 +18,7 @@ function up(t, { guests = 0, freeMb = 60000, lab, env = {}, onStart = '', addres
   const names = Array.from({ length: guests }, (_, i) => `lab-icetest-${i}`).join('\\n');
   const put = (name, body) => fs.writeFileSync(path.join(bin, name), `#!/usr/bin/env bash\n${body}\n`, { mode: 0o755 });
   put('virsh', `case "$*" in
+  ${mute ? `*"qemu:///${mute} list"*) exit 1;;` : ''}
   *"qemu:///system list"*) printf '${names}\\nlab-ti-other\\n';;
   *domstate*) [ -e "${dir}/started" ] && echo running || echo "shut off";;
   *domifaddr*) echo x >> "${dir}/asked"; [ "$(wc -l < "${dir}/asked")" -lt ${addressAt} ] || echo "vnet0 mac ipv4 192.0.2.10/24";;
@@ -43,6 +44,12 @@ test('up: maxGuests from machine.json, 3 without it, the environment first', (t)
     if (!ok) assert.match(r.stderr, /guest limit: \d IceSuite guests already active \(cap \d/);
   }
 });
+
+for (const uri of ['system', 'session']) {
+  test(`up: no start when virsh gives no answer on qemu:///${uri}, because the guests there can't be counted`, (t) => {
+    const r = up(t, { mute: uri }); assert.equal(r.started, false); assert.equal(r.status, 1); assert.match(r.stderr, new RegExp(`virsh gives no answer on qemu:///${uri}`));
+  });
+}
 
 test('up: a fourth guest needs 32 GB available, whatever the cap', (t) => {
   const r = up(t, { guests: 3, freeMb: 32767, lab: { maxGuests: 4 } });
