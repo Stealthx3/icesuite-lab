@@ -196,9 +196,10 @@ test('a guest that ignores the shutdown is switched off; one that stays on fails
 
 // The devkit's own scan, which also looks for this computer's names, user, folders and addresses.
 const devkit = [process.env.ICESUITE_DEVKIT, path.join(root, '../icesuite-devkit')].find((d) => d && fs.existsSync(path.join(d, 'bin/icesuite.mjs')));
-const scan = (...files) => (devkit ? spawnSync(process.execPath, [path.join(devkit, 'bin/icesuite.mjs'), 'pii', 'scan', ...files], { cwd: root, encoding: 'utf8' })
-  : spawnSync('icesuite', ['pii', 'scan', ...files], { cwd: root, encoding: 'utf8' }));
-const canScan = scan('LICENSE').status === 0;
+// Run in the files' own folder, by name: devkit 1.1.0, which CI pins, passes over a file given by its full path without a word.
+const scan = (dir, ...names) => spawnSync(...(devkit ? [process.execPath, [path.join(devkit, 'bin/icesuite.mjs'), 'pii', 'scan', ...names]] : ['icesuite', ['pii', 'scan', ...names]]),
+  { cwd: dir, encoding: 'utf8' });
+const canScan = scan(root, 'LICENSE').status === 0;
 if (process.env.CI) assert.ok(canScan, 'CI must run the PII scan over a visit\'s logs');
 test('the logs hold no names of this computer or its user: the PII scan passes', { skip: canScan ? false : 'no devkit here' }, (t) => {
   const l = lab(t); const me = os.userInfo(); const ip = ['192', '168', '7', '21'].join('.');
@@ -207,11 +208,12 @@ test('the logs hold no names of this computer or its user: the PII scan passes',
   // also where tools of this computer speak: a failing copy names its source
   const r = l.visit('One', ...l.step('talk', `cat '${l.f('telling')}'`), ...l.ok, '--put', l.f('telling'), '--pull', 'nothing/here');
   assert.notEqual(r.status, 0); assert.match(r.out, /FAILED at fetch/);
-  const logs = ['visit.log', 'times.txt', 'commit.txt', 'step-talk.log'].map((n) => l.f('out-One', n));
-  const s = scan(...logs); assert.equal(s.status, 0, s.stdout + s.stderr);
+  const names = ['visit.log', 'times.txt', 'commit.txt', 'step-talk.log']; const logs = names.map((n) => l.f('out-One', n));
+  const s = scan(l.f('out-One'), ...names); assert.equal(s.status, 0, s.stdout + s.stderr);
   for (const n of logs) { const x = fs.readFileSync(n, 'utf8'); for (const w of [os.hostname(), me.homedir, l.f('project'), l.f('out-One'), ip]) assert.ok(!x.includes(w), `${path.basename(n)}: ${w}`); }
   assert.match(l.read('out-One/step-talk.log'), /in ~\/x and \[project\]\nat \[address\] on \[this computer\]/);
-  assert.notEqual(scan(l.f('telling')).status, 0, 'the scan must see what the log left out');
+  fs.copyFileSync(l.f('telling'), l.f('out-One/telling.log'));   // the control, in the same folder
+  const c = scan(l.f('out-One'), 'telling.log'); assert.notEqual(c.status, 0, 'the scan must see what the log left out'); assert.match(c.stdout, /telling\.log/);
 });
 
 test('wrong arguments start nothing', (t) => {
