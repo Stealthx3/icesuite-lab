@@ -13,7 +13,7 @@ const hasPwsh = spawnSync('pwsh', ['-NoProfile', '-Command', 'exit 0']).status =
 if (process.env.CI) assert.ok(hasPwsh, 'CI must run the PowerShell tests');
 const PASSWORD = 'NotARealPassword12345678';
 
-function lab(t, { guests = 0, freeMb = 60000, maxGuests = 4, disk = '/pool/VMDisks/w.qcow2' } = {}) {
+function lab(t, { guests = 0, freeMb = 60000, maxGuests = 4, updateWaitMin = 30, disk = '/pool/VMDisks/w.qcow2' } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'win-visit-'));
   const f = (n) => path.join(dir, n);
   const kids = [];
@@ -46,6 +46,7 @@ esac; exit 0`);
 case "$c" in *desktop.ps1*"' '"*) c="desktop $(echo "$c" | sed "s/.* '\\([^']*\\)'; exit.*/\\1/" | base64 -d)";; esac
 printf '%s\\n' "$c" >> "$D/ssh"
 case "$c" in
+  *"updates.ps1' machine"*) [ ! -e "$D/installing" ] || { echo ask >> "$D/did"; echo "updates: installing (x)"; exit 10; };;
   *"shutdown /s"*) echo down >> "$D/did"; [ -e "$D/awake" ] || rm -f "$D/on";;
   *setup.ps1*) echo setup >> "$D/did"; [ ! -e "$D/hook-setup" ] || . "$D/hook-setup";;
   desktop*check.ps1*) echo test >> "$D/did"; [ ! -e "$D/hook-test" ] || . "$D/hook-test";;
@@ -54,7 +55,7 @@ esac; exit 0`);
   put('scp', `d="\${*: -1}"
 case "$d" in *@*) echo "put $*" >> "$D/scp";;
   *) echo fetch >> "$D/did"; mkdir -p "$d/results"; echo fine > "$d/results/result.txt"; [ ! -e "$D/hook-fetch" ] || . "$D/hook-fetch";; esac`);
-  const env = { ...process.env, PATH: `${f('bin')}:${process.env.PATH}`, XDG_CONFIG_HOME: dir, XDG_STATE_HOME: dir, LAB_MEMINFO: f('meminfo') };
+  const env = { ...process.env, PATH: `${f('bin')}:${process.env.PATH}`, XDG_CONFIG_HOME: dir, XDG_STATE_HOME: dir, LAB_MEMINFO: f('meminfo'), WIN_UPDATE_WAIT_MIN: String(updateWaitMin) };
   for (const k of ['LAB_MAX_GUESTS', 'LAB_HOST_RESERVE_MB', 'LAB_MAX_GUESTS_IGNORE', 'LAB_SUITE_GUESTS']) delete env[k];
   const args = (as, more = []) => ['visit', '--as', as, '--results', f(`out-${as}`), '--setup', f('setup.ps1'), '--test', f('check.ps1'), '--put', f('src.tgz'), ...more];
   const start = (a) => {
@@ -145,6 +146,16 @@ test('virsh keeps failing at the end: the visit fails and says the guest may be 
     const r = l.visit('One', ...more);
     assert.equal(r.status, 1, r.out); assert.match(r.out, /FAILED at shutdown, exit 1/); assert.match(r.out, /run win down/); assert.doesNotMatch(r.out, /STILL RUNNING/);
   }
+});
+
+test('Windows still installs at the end: the visit fails once, without a second wait, and the guest stays on', async (t) => {
+  const l = lab(t, { updateWaitMin: 0 }); l.hook('fetch', 'touch "$D/installing"');
+  const r = l.visit('One'); assert.equal(r.status, 76, r.out); assert.equal(l.on(), true); assert.equal(l.did(), 'start setup test fetch cleanup ask');
+  assert.match(r.out, /still installing updates after 0 min/); assert.match(r.out, /FAILED at shutdown, exit 76/); assert.match(r.out, /THE GUEST IS STILL RUNNING: run win down/);
+  // killed: the closer asks once too
+  const m = lab(t, { updateWaitMin: 0 }); m.hook('setup', 'touch "$D/installing"; while [ -e "$D/ssh" ]; do /usr/bin/sleep 0.05; done');
+  const one = m.start(m.args('One')); await m.until('setup', () => m.did().includes('setup')); one.p.kill('SIGKILL');
+  await m.until('closer', () => /run win down/.test(m.read('out-One/visit.log'))); assert.equal(m.did(), 'start setup ask'); assert.equal(m.on(), true);
 });
 
 test('the shutdown reports success, but the guest is still on: the visit fails', (t) => {

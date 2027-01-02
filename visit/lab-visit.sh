@@ -89,7 +89,7 @@ lab_load() { # after lab_config: the shared parts, with this guest's own state f
   CAP_GUEST="$WIN_GUEST" ROOT="$PKG"
   LAB_SUITE_GUESTS="${LAB_SUITE_GUESTS:-} lab-$CFG_LAB_PROJECT-*"   # this project's other guests count, whatever its name
   . "$PKG/lib/cap.sh"; . "$PKG/windows/visit.sh"
-  VISIT_PY="$(cat "$PKG/visit/log.py")"; VISIT_DOWN="icesuite lab down $ROLE"
+  VISIT_PY="$(cat "$PKG/visit/log.py")"; VISIT_DOWN="icesuite lab down $ROLE"; VISIT_DOWN_SECS=900
   m="$(V dominfo "$WIN_GUEST" | awk '/^Max memory/ {print int($3/1024)}')"; GUEST_MB="${m:-4096}"
   # From here on these replace windows/visit.sh's own.
   visit_look() { # one look under the lock: VISIT_TURN is start, or empty with every reason in VISIT_WHY

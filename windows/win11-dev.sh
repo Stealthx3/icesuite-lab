@@ -10,6 +10,7 @@
 #        windows/win11-dev.sh put LOCAL... GUEST_DIR | get GUEST_PATH... LOCAL_DIR   scp, recursive (C:/x/y paths)
 #        windows/win11-dev.sh autologon on|off|status   Windows signs the lab account in at every start (docs/LAB.md)
 #        windows/win11-dev.sh desktop [--timeout SECONDS] CMD   run CMD in the signed-in desktop session
+#        windows/win11-dev.sh updates    is Windows installing updates? exit 0 no, 10 yes, 11 it waits for a restart, 12 don't know
 #        windows/win11-dev.sh visit --as NAME --results DIR [--setup F.ps1] [--test F.ps1] ...   one unattended visit (docs/LAB.md)
 #        windows/win11-dev.sh copy make | list | restore NAME | delete NAME   a cold copy of the disk (docs/LAB.md)
 #        windows/win11-dev.sh usb attach HOST:PORT | usb detach   a USB device another lab guest offers with usbredirect
@@ -260,14 +261,85 @@ cmd_up() {
   wait_for 600 "SSH on the guest" probe 'exit 0'; say "running at $(ip_of)"
 }
 
-cmd_down() { # returns only once the guest is off (or was never built); anything else is an error
+# updates: is Windows installing updates? windows/updates.ps1 is asked over SSH and on the signed-in desktop; each has
+# questions only it may ask. Sets UPDATES (quiet, installing, restart or unknown) and UPDATES_WHY. "quiet" takes both
+# answers in words and as exit code; anything refused, cut off or missing is "unknown".
+UPDATES='' UPDATES_WHY=''
+updates_part() { # updates_part machine|windows-update
+  local ps1='C:/icesuite-lab/updates.ps1'
+  SSH_OPTS+=(-o ServerAliveInterval=10 -o ServerAliveCountMax=3)   # in a subshell: a dead connection ends by itself
+  case "$1" in
+    machine)
+      gssh 'New-Item -ItemType Directory -Force C:\icesuite-lab | Out-Null' </dev/null && gscp "$ROOT/windows/updates.ps1" "$ps1" </dev/null || return 255
+      gssh "Set-ExecutionPolicy -Scope Process Bypass -Force; & '$ps1' machine; exit \$LASTEXITCODE" </dev/null ;;
+    windows-update) cmd_desktop --timeout 60 "& '$ps1' windows-update" ;;
+  esac
+}
+ask_updates() {
+  local part rc out line word='' why words=' '
+  UPDATES_WHY=''
+  for part in machine windows-update; do
+    rc=0; out="$( (updates_part "$part") 2>&1 | tr -d '\r')" || rc=$?
+    line="$(grep '^updates: ' <<< "$out" | tail -1)" || true
+    case "$rc:$line" in
+      "0:updates: quiet") word=quiet why='' ;;
+      "10:updates: installing"*|"11:updates: restart"*|"12:updates: unknown"*)
+        line="${line#updates: }"; word="${line%% *}"; why="${line#"$word"}"; why="${why# (}"; why="${why%)}" ;;
+      *) word=unknown; why="$(grep . <<< "$out" | tail -1)" || why="no answer, exit $rc"; why="$part: $why" ;;
+    esac
+    words+="$word "; [ -z "$why" ] || UPDATES_WHY+="${UPDATES_WHY:+; }$why"
+  done
+  for word in installing restart unknown quiet; do [[ "$words" != *" $word "* ]] || { UPDATES="$word"; return 0; }; done
+}
+cmd_updates() { # for scripts: 0 quiet, 10 installing, 11 waiting for a restart, 12 don't know; only 0 is good enough for a power cut
+  [ $# -eq 0 ] || { echo "usage: updates" >&2; exit 2; }
+  [ "$(state)" = running ] || die "$WIN_GUEST is not running"
+  ask_updates
+  case "$UPDATES" in
+    quiet) say "Windows is not installing updates"; exit 0 ;;
+    installing) say "Windows is installing: $UPDATES_WHY"; exit 10 ;;
+    restart) say "Windows waits for a restart: $UPDATES_WHY"; exit 11 ;;
+    *) say "don't know whether Windows is installing updates: $UPDATES_WHY"; exit 12 ;;
+  esac
+}
+WIN_UPDATE_WAIT_MIN="${WIN_UPDATE_WAIT_MIN:-30}"   # how long down waits for an installation, and for a shutdown that finishes one
+still_on() { # still_on WHAT: down gave up, and asking again soon would not help
+  echo "win11-dev: THE GUEST IS STILL ON: $WIN_GUEST, $1. It keeps its guest place and $WIN_RAM_MB MB of memory. Shut it down later with: icesuite labkit win down" >&2
+  exit 76
+}
+down_updates() { # before a shutdown: waits for an installation it has seen. Sets DOWN_TRIES, 5 s each, for the shutdown.
+  local end seen='' said='' now
+  DOWN_TRIES=60; end=$((SECONDS + WIN_UPDATE_WAIT_MIN * 60))
+  while [ "$(state)" = running ]; do
+    ask_updates; now="$UPDATES"
+    case "$now" in
+      installing) seen=1; [ "$said" = "$now" ] || say "Windows is installing ($UPDATES_WHY): waiting up to $WIN_UPDATE_WAIT_MIN min before the shutdown" ;;
+      unknown)
+        [ -n "$seen" ] || { say "don't know whether Windows is installing updates ($UPDATES_WHY): shutting down all the same"; return 0; }
+        [ "$said" = "$now" ] || say "no answer from Windows now ($UPDATES_WHY); it was installing before, so the wait goes on" ;;
+      restart) say "Windows waits for a restart ($UPDATES_WHY)"; seen=1; break ;;
+      *) [ -z "$seen" ] || say "the installation is over"; break ;;
+    esac
+    said="$now"
+    (( SECONDS < end )) || still_on "Windows was still installing updates after $WIN_UPDATE_WAIT_MIN min, so it was not asked to shut down"
+    sleep 30
+  done
+  [ -z "$seen" ] || { DOWN_TRIES=$((WIN_UPDATE_WAIT_MIN * 12)); (( DOWN_TRIES >= 60 )) || DOWN_TRIES=60; say "Windows may finish an update while it shuts down: allowing $((DOWN_TRIES / 12)) min, and never switching it off"; }
+}
+
+# Returns only once the guest is off (or was never built); anything else is an error. 76: it is still on and busy with an
+# update, so nobody should try again at once.
+cmd_down() {
+  local s DOWN_TRIES=60
   if missing; then say "$WIN_GUEST is not built"; return 0; fi
   [ "$(state)" = "shut off" ] && { rm -f "$STATE/visit/kept"; say "already shut off"; return; }
+  [ "$(state)" != running ] || down_updates
   [ "$(state)" != running ] || (usb_detach) || say "going on with the shutdown; the USB device goes with it"
   # Windows often ignores the ACPI power button with a user logged on: ask it over SSH first
-  probe 'shutdown /s /t 0 /f /d p:0:0' >/dev/null 2>&1 || V shutdown "$WIN_GUEST" >/dev/null
-  for _ in $(seq 60); do [ "$(state)" = "shut off" ] && { rm -f "$STATE/visit/kept"; say "shut off"; return; }; sleep 5; done
-  local s; s="$(state)" || true
+  [ "$(state)" = "shut off" ] || probe 'shutdown /s /t 0 /f /d p:0:0' >/dev/null 2>&1 || V shutdown "$WIN_GUEST" >/dev/null || true
+  for _ in $(seq "$DOWN_TRIES"); do [ "$(state)" = "shut off" ] && { rm -f "$STATE/visit/kept"; say "shut off"; return; }; sleep 5; done
+  (( DOWN_TRIES == 60 )) || still_on "$((DOWN_TRIES / 12)) min after it was asked to shut down; it may be finishing an update, so don't switch it off"
+  s="$(state)" || true
   die "THE GUEST IS STILL ON (${s:-state unknown}) 5 min after it was asked to shut down, and no visit has it; check it in Virtual Machine Manager"
 }
 
@@ -309,8 +381,9 @@ main() {
     autologon) case "${1:-}" in on|off) visit_free ;; esac; cmd_autologon "$@" ;;
     usb) cmd_usb "$@" ;;
     desktop) cmd_desktop "$@" ;;
+    updates) cmd_updates "$@" ;;
     view) exists && virt-manager --connect "$WIN_URI" --show-domain-console "$WIN_GUEST" >/dev/null 2>&1 & ;;
-    *) sed -n '2,16p' "$0"; exit 2 ;;
+    *) sed -n '2,17p' "$0"; exit 2 ;;
   esac
 }
 main "$@"; exit

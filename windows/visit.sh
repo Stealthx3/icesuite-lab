@@ -11,6 +11,7 @@
 VISIT_DIR="$STATE/visit"
 VISIT_PY="$(cat "$ROOT/windows/visit.py")"   # read now: an edit during a visit must not reach it
 VISIT_FD='' VISIT_SIGNAL='' VISIT_CLOSER='' VISIT_FAILED='' VISIT_CODE=0 VISIT_LOG=/dev/null
+VISIT_DOWN_SECS=$(( ${WIN_UPDATE_WAIT_MIN:-30} * 120 + 900 ))   # the longest cmd_down takes: a wait for an update, then a shutdown that finishes one
 VISIT_DOWN='win down'   # what a message tells people to run; visit/lab-visit.sh, which sources this file too, has its own
 
 visit_usage() {
@@ -124,7 +125,7 @@ visit_start() { # its own step, so it also finishes when the visit is killed mea
   else visit_mark no; return 1; fi
 }
 visit_closer() { # visit_closer PARENT
-  local ppid run pid
+  local ppid run pid rc
   trap '' INT TERM HUP
   while read -r _ _ _ ppid _ < /proc/self/stat && [ "$ppid" = "$1" ]; do sleep 1; done
   sleep 1   # a start that began in the visit's last moment has written its line by now
@@ -137,7 +138,7 @@ visit_closer() { # visit_closer PARENT
   if [ "$VISIT_GUEST" = ours ]; then
     echo "visit: ended early; shutting down the guest it started"
     echo "$(visit_who), which ended early; the guest is being shut down" > "$VISIT_DIR/who.new"; mv "$VISIT_DIR/who.new" "$VISIT_DIR/who"
-    for _ in 1 2 3; do (cmd_down) || true; visit_verdict; [ "$VISIT_GUEST" = ours ] || break; done
+    for _ in 1 2 3; do rc=0; (cmd_down) || rc=$?; visit_verdict; [ "$VISIT_GUEST" = ours ] && (( rc != 76 )) || break; done
   fi
   [ "$VISIT_GUEST" = off ] || echo "visit: ended early; the guest is on or its state is unknown ($VISIT_GUEST): run $VISIT_DOWN"
 }
@@ -156,7 +157,8 @@ visit_shutdown() { # the guest is off at the end, or the visit fails and says so
   visit_verdict
   for _ in 1 2 3; do
     [ "$VISIT_GUEST" = ours ] || break
-    visit_step shutdown 900 finish cmd_down; visit_verdict
+    visit_step shutdown "$VISIT_DOWN_SECS" finish cmd_down; visit_verdict
+    (( VISIT_RC != 76 )) || break   # busy with an update: asking again at once doesn't help
   done
   case "$VISIT_GUEST" in
     off) visit_mark no; return 0 ;;

@@ -58,17 +58,8 @@ build now checks a 40 GB free-space floor first (`lib/space.sh`).
 - [x] **4.3** Gate (option (c)): the QEMU package installs and passes `qemu check` on a fresh lab guest, and a guest with the HDMI sink there gives the same Virtual AV results as on the workstation's QEMU; tag 1.0 (owner). Evidence 25 Dec (`docs/gates/P4.md`): 47/47 sinks on the fresh guest's QEMU, the same as the workstation's, row for row; accepted by the owner 27 Dec, 1.0 tag approved
 
 ## After 1.0
-- [ ] **5.1** `win down` asks whether Windows is installing updates before it shuts down. One question for this and for
-  icesuite-manager's visit script, which uses it before cutting the power.
-  - **The question,** a command of its own in `win11-dev.sh`: Windows Update is asked in the signed-in session
-    (`win desktop`), because over SSH it refuses (`CreateUpdateInstaller`, "Access is denied", seen 1 Jan). The two
-    registry keys for a waiting restart and TiWorker can be read over SSH.
-  - **Its answers,** each with its own exit code and words: quiet, installing, waiting for a restart, and don't know. Anything
-    refused, thrown or timed out is "don't know", never "quiet". With nobody signed in, it is "don't know" too. Ordinary rights
-    only; if they aren't enough, the answer stays "don't know".
-  - **`win down`:** on "installing" it waits, and after a limit ends with an error and leaves the guest on. On "don't know" it
-    says so and shuts down, as it does today. On "waiting for a restart" it says so and shuts down. `win visit` ends through the same code.
-  - **The power cut** is stricter: the manager's script cuts only on "quiet".
-  - **Open:** how long `win down` waits (proposal: 30 minutes), and whether ordinary rights are enough for the question; the
-    first visit with it shows that.
-  - **Tests:** the made-up guest gives each of the four answers, a refusal and a time-out; then once in the real guest.
+- [x] **5.1** `win down` asks whether Windows is installing updates before it shuts down (`win updates`, `windows/updates.ps1`).
+  One question for this and for icesuite-manager's visit script, which cuts the power only on exit 0, "quiet". Done 1 Jan:
+  how it works is in `docs/LAB.md`. In the real guest, ordinary rights on the signed-in desktop were enough, the same question over
+  SSH was refused, and `win down` waited until TiWorker had ended. Not seen for real: an update being installed, and a restart
+  that is due.
