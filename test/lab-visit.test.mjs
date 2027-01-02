@@ -30,7 +30,7 @@ function lab(t, { guests = 0, freeMb = 60000, maxGuests = 4, diskGb = 200, other
   git('init', '-q'); git('add', '-A'); git('commit', '-qm', 'x');
   put('sleep', 'exec /usr/bin/sleep 0.02');
   put('df', 'echo Avail; cat "$D/disk"');
-  put('pgrep', 'exit 1');
+  put('pgrep', 'exit 1'); put('ps', '[[ "$*" == *args=* ]] && exit 0; exec /usr/bin/ps "$@"');
   put('sudo', 'while [[ "$1" == *=* ]]; do export "$1"; shift; done; exec "$@"');
   put('apt-get', 'echo "apt-get $*" >> "$D/did"; [ ! -e "$D/hook-apt" ] || . "$D/hook-apt"; [ "$1" != install ] || echo "ii  xvfb 2.0" >> "$D/installed"');
   put('dpkg-query', 'echo "ii  bash 1.0"; echo "rc  gone 1.0"; cat "$D/installed" 2>/dev/null; exit 0');
@@ -152,6 +152,12 @@ for (const uri of ['system', 'session']) {
     const s = l.visit('Two', ...l.ok, '--wait', '0'); assert.equal(s.status, 75, s.out); assert.match(s.out, /counted: giving way/); assert.match(s.out, why); assert.equal(l.did(), 'start down'); assert.equal(l.on(), false);
   });
 }
+
+test('the project\'s other guests count, also when the shared list lacks its name', (t) => {
+  const l = lab(t, { guests: 2, others: 'lab-newname-desktop\nlab-newname-snap\nlab-else-main\n' });
+  l.write('project/lab.env', 'LAB_PROJECT=newname\nLAB_AUTO_VIEW=0\n');
+  const r = l.visit('One', ...l.ok, '--wait', '0'); assert.equal(r.status, 75, r.out); assert.match(r.out, /no guest place: 4 of 4 taken \(lab-icetest-0 lab-icetest-1 lab-newname-desktop lab-newname-snap\)/);
+});
 
 test('two visits at once: the second waits for the first and names it', async (t) => {
   const l = lab(t); const one = l.start('One', ...l.step('hold', 'while [ ! -e "$OLDPWD/go" ] && [ ! -e ../../go ]; do /usr/bin/sleep 0.05; done'));

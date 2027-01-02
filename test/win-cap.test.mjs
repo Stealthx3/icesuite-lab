@@ -24,7 +24,7 @@ function up(t, { guests = 0, freeMb = 60000, lab, env = {}, onStart = '', addres
   *domifaddr*) echo x >> "${dir}/asked"; [ "$(wc -l < "${dir}/asked")" -lt ${addressAt} ] || echo "vnet0 mac ipv4 192.0.2.10/24";;
   *start*) touch "${dir}/started"; ${onStart.replaceAll('SCRIPT', script)} ;;
 esac`);
-  put('ssh', 'exit 0'); put('sleep', 'exit 0');
+  put('ssh', 'exit 0'); put('sleep', 'exit 0'); put('ps', 'exit 0');
   fs.writeFileSync(path.join(dir, 'meminfo'), `MemTotal: 99999999 kB\nMemAvailable: ${freeMb * 1024} kB\n`);
   if (lab) { fs.mkdirSync(path.join(dir, 'icesuite')); fs.writeFileSync(path.join(dir, 'icesuite/machine.json'), JSON.stringify({ lab })); }
   const base = { ...process.env }; delete base.LAB_MAX_GUESTS; delete base.LAB_HOST_RESERVE_MB; delete base.LAB_MAX_GUESTS_IGNORE;
