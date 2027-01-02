@@ -181,6 +181,27 @@ form that always works, from this checkout, is `node bin/labkit.mjs <command>` (
     limit, the visit gives way and waits again. Every disk of the guest must be in the lab's pool.
   - The lab account's password is replaced in the output and the log; a fetched file that holds it as plain text is
     deleted and the visit fails. Archives are not looked into.
+- Linux, one unattended visit to a project's own guest, run from that project's folder:
+  ```
+  icesuite labkit visit --as NAME --role main --results DIR --packages "xvfb xauth" \
+    --step gate=scripts/gate.sh --step x11=scripts/gate-x11.sh --pull target/portable
+  ```
+  It waits for a turn, starts the guest, copies the working tree in, installs the packages, runs the steps, fetches the
+  results and shuts the guest down, whatever happens. `icesuite labkit visit --help` lists the options.
+  - **Turn:** the guest is off, a guest place is free and the memory rule holds (the same as `win up`, `lib/cap.sh`), and 50 GB
+    are free in the lab's pool (`LAB_VISIT_FREE_GB`; checked again after every step). Until then one line names every
+    reason, and a new one follows when they change. After `--wait` minutes (60): exit 75, and nothing was started. A
+    guest that already runs is somebody else's: the visit waits and never touches it.
+  - **Steps** decide by their exit code alone; words like FAIL in the output don't count. Steps find the `--put` files in
+    `$VISIT_FILES`, and what they write to `$VISIT_RESULTS` comes home. A step can't reboot the guest.
+  - **Results:** `visit.log`, `times.txt`, `commit.txt` (the commit, and whether uncommitted changes were tested), a log for
+    each step, the package versions before and after, and `results/`. In the logs, the names and addresses of this computer
+    and its user are replaced. What the steps write to `results/` is not looked into: scan it before it goes into a repository.
+  - **Stopping it:** Ctrl+C, or a signal to `lab-visit.sh` itself. If that one is killed, a second process shuts the guest
+    down. A signal to the `icesuite` command alone doesn't reach it: the visit then goes on to its end, and the guest
+    still goes off. Something that kills everything at once leaves the guest on: run `icesuite lab down ROLE`.
+  - The lock is between visits. `icesuite lab up`, `down` and `exec` don't know it, so leave a guest alone while it is
+    visited. There is no `--keep`.
 - Windows, a cold copy: the guest can't have a snapshot, so before something that may break it (a power cut on purpose)
   copy its disk while it is off. Ask the coordinating session first: it takes about 55 GB of the pool.
   - `icesuite labkit win copy make` copies the disk byte for byte to `lab-icesuite-lab-win11dev.cold-YYYYMMDD.qcow2` in

@@ -13,6 +13,7 @@ function up(t, { guests = 0, freeMb = 60000, lab, env = {}, onStart = '', addres
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const bin = path.join(dir, 'bin'); fs.mkdirSync(bin);
   fs.cpSync(path.join(root, 'windows'), path.join(dir, 'repo/windows'), { recursive: true });
+  fs.cpSync(path.join(root, 'lib'), path.join(dir, 'repo/lib'), { recursive: true });
   const script = path.join(dir, 'repo/windows/win11-dev.sh');
   const names = Array.from({ length: guests }, (_, i) => `lab-icetest-${i}`).join('\\n');
   const put = (name, body) => fs.writeFileSync(path.join(bin, name), `#!/usr/bin/env bash\n${body}\n`, { mode: 0o755 });
