@@ -33,18 +33,19 @@ function lab(t, { guests = 0, freeMb = 60000, maxGuests = 4, disk = '/pool/VMDis
   *"qemu:///system list"*) cat "$D/others"; [ ! -e "$D/on" ] || echo lab-icesuite-lab-win11dev;;
   *domid*) if [ -s "$D/no-domid" ]; then sed -i 1d "$D/no-domid"; exit 1; fi; [ -e "$D/on" ] && wc -l < "$D/starts" || echo -;;
   *dominfo*) [ ! -e "$D/stays" ] || exit 1;;
+  *"list --all"*) [ ! -e "$D/silent" ] || exit 1; [ -e "$D/unbuilt" ] || echo lab-icesuite-lab-win11dev;;
   *domstate*) [ -e "$D/on" ] && echo running || echo "shut off";;
   *domifaddr*) [ ! -e "$D/on" ] || echo "vnet0 mac ipv4 192.0.2.10/24";;
   *pool-dumpxml*) echo "<path>/pool/VMDisks</path>";;
   *dumpxml*) echo "<domain><devices><disk type='file' device='disk'><source file='${disk}'/></disk><disk type='file' device='cdrom'><source file='/iso/w.iso'/></disk></devices></domain>";;
   *" start "*) [ ! -e "$D/hook-start" ] || . "$D/hook-start"; [ ! -e "$D/on" ] || exit 1; echo x >> "$D/starts"; touch "$D/on"; echo start >> "$D/did";;
-  *" shutdown "*) rm -f "$D/on";;
+  *" shutdown "*) [ -e "$D/awake" ] || rm -f "$D/on";;
 esac; exit 0`);
   put('ssh', `c="\${*: -1}"
 case "$c" in *desktop.ps1*"' '"*) c="desktop $(echo "$c" | sed "s/.* '\\([^']*\\)'; exit.*/\\1/" | base64 -d)";; esac
 printf '%s\\n' "$c" >> "$D/ssh"
 case "$c" in
-  *"shutdown /s"*) echo down >> "$D/did"; rm -f "$D/on";;
+  *"shutdown /s"*) echo down >> "$D/did"; [ -e "$D/awake" ] || rm -f "$D/on";;
   *setup.ps1*) echo setup >> "$D/did"; [ ! -e "$D/hook-setup" ] || . "$D/hook-setup";;
   desktop*check.ps1*) echo test >> "$D/did"; [ ! -e "$D/hook-test" ] || . "$D/hook-test";;
   *"foreach"*) echo cleanup >> "$D/did"; [ ! -e "$D/hook-cleanup" ] || . "$D/hook-cleanup";;
@@ -148,6 +149,36 @@ test('virsh keeps failing at the end: the visit fails and says the guest may be 
 test('the shutdown reports success, but the guest is still on: the visit fails', (t) => {
   const l = lab(t); l.hook('fetch', 'touch "$D/stays"');
   const r = l.visit('One'); assert.equal(r.status, 1, r.out); assert.match(r.out, /FAILED at shutdown/); assert.match(r.out, /run win down/);
+});
+
+test('down never ends without an error while the guest is on, and its last line says why', (t) => {
+  const last = (r) => r.out.trim().split('\n').pop();   // what a script that pipes it through tail -1 still shows
+  const a = lab(t); a.turnOn(); fs.writeFileSync(a.f('awake'), '');
+  const r = a.run('down'); assert.equal(r.status, 1, r.out); assert.match(last(r), /STILL ON \(running\)/);
+  // virsh can't describe the guest, or gives no answer at all: that used to pass for "not built", exit 0
+  for (const how of [['stays'], ['stays', 'silent']]) {
+    const l = lab(t); l.turnOn(); for (const h of how) fs.writeFileSync(l.f(h), '');
+    for (const c of ['down', 'destroy']) { const s = l.run(c); assert.equal(s.status, 1, s.out); assert.match(last(s), /may still be running/); }
+    assert.equal(l.on(), true);
+  }
+  const k = lab(t); k.visit('One', '--keep', 'Two');
+  const s = k.run('down'); assert.equal(s.status, 1, s.out); assert.match(last(s), /kept running for Two by One since \d{4}-\d\d-\d\d \d\d:\d\d:\d\d/);
+  const n = lab(t); fs.writeFileSync(n.f('stays'), ''); fs.writeFileSync(n.f('unbuilt'), '');
+  const u = n.run('down'); assert.equal(u.status, 0, u.out); assert.match(u.out, /is not built/);
+});
+
+test('a hold counts only while its process lives: down names it and since when, and works once it is gone', async (t) => {
+  const l = lab(t); l.turnOn();
+  const visit = l.f('icesuite-lab/win11-dev/visit'); fs.mkdirSync(visit);
+  const holder = spawn('flock', ['-n', '--no-fork', path.join(visit, 'lock'), '/usr/bin/sleep', '60'], { stdio: 'ignore' });
+  t.after(() => holder.kill('SIGKILL'));
+  await l.until('held', () => fs.existsSync(path.join(visit, 'lock')) && l.locked());
+  fs.writeFileSync(path.join(visit, 'who'), `a visit by One (process ${holder.pid}, since 2026-12-31 05:20:33)\n`);
+  const r = l.run('down'); assert.equal(r.status, 1, r.out); assert.equal(l.on(), true);
+  assert.match(r.out, /belongs to a visit by One \(process \d+, since 2026-12-31 05:20:33\)/);
+  const gone = new Promise((res) => holder.on('close', res)); holder.kill('SIGKILL'); await gone;
+  assert.ok(fs.existsSync(path.join(visit, 'who')));   // the note stays behind, and no longer counts
+  const s = l.run('down'); assert.equal(s.status, 0, s.out); assert.equal(l.on(), false);
 });
 
 test('a marker that says nothing is no reason to call the guest somebody else\'s', (t) => {

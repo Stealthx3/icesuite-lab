@@ -26,6 +26,12 @@ V() { virsh -q -c "$WIN_URI" "$@"; }
 die() { echo "win11-dev: $*" >&2; exit 1; }
 say() { echo "win11-dev: $*"; }
 exists() { V dominfo "$WIN_GUEST" >/dev/null 2>&1; }
+missing() { # true only if virsh answers and lists no such guest; no answer ends the command, so nobody takes it for "off"
+  local names
+  ! exists || return 1
+  names="$(V list --all --name 2>/dev/null)" || die "virsh gives no answer, so $WIN_GUEST may still be running"
+  ! grep -qxF "$WIN_GUEST" <<< "$names" || die "virsh lists $WIN_GUEST but can't describe it, so it may still be running"
+}
 state() { V domstate "$WIN_GUEST" 2>/dev/null | head -1; }
 ip_of() { V domifaddr "$WIN_GUEST" --source lease 2>/dev/null | awk '/ipv4/ {sub(/\/.*/, "", $4); print $4; exit}'; }
 SSH_OPTS=(-o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$STATE/known_hosts" -o ConnectTimeout=5 -o BatchMode=yes -o LogLevel=ERROR)
@@ -290,18 +296,19 @@ cmd_up() {
   wait_for 600 "SSH on the guest" probe 'exit 0'; say "running at $(ip_of)"
 }
 
-cmd_down() {
-  exists || return 0
+cmd_down() { # returns only once the guest is off (or was never built); anything else is an error
+  if missing; then say "$WIN_GUEST is not built"; return 0; fi
   [ "$(state)" = "shut off" ] && { rm -f "$STATE/visit/kept"; say "already shut off"; return; }
   [ "$(state)" != running ] || (usb_detach) || say "going on with the shutdown; the USB device goes with it"
   # Windows often ignores the ACPI power button with a user logged on: ask it over SSH first
   probe 'shutdown /s /t 0 /f /d p:0:0' >/dev/null 2>&1 || V shutdown "$WIN_GUEST" >/dev/null
   for _ in $(seq 60); do [ "$(state)" = "shut off" ] && { rm -f "$STATE/visit/kept"; say "shut off"; return; }; sleep 5; done
-  die "still $(state) after 5 min; check it in Virtual Machine Manager"
+  local s; s="$(state)" || true
+  die "THE GUEST IS STILL ON (${s:-state unknown}) 5 min after it was asked to shut down, and no visit has it; check it in Virtual Machine Manager"
 }
 
 cmd_destroy() {
-  exists || { say "nothing to destroy"; return; }
+  if missing; then say "nothing to destroy"; return; fi
   [ "$(state)" = "shut off" ] || V destroy "$WIN_GUEST" >/dev/null
   V undefine "$WIN_GUEST" --nvram --tpm >/dev/null
   V vol-delete --pool "$WIN_POOL" "$WIN_GUEST.qcow2" >/dev/null 2>&1 || true
