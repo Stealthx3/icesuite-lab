@@ -17,7 +17,7 @@ rootless podman; the Windows guest is a full VM by nature.
 
 | Guest | Config | Role | Use |
 | --- | --- | --- | --- |
-| `lab-icesuite-lab-main` | `lab.env` | main | Node tests, shellcheck, PII scan |
+| `lab-icesuite-lab-main` | `lab.env` | main | Node tests, shellcheck, PII scan. Also holds jq (1 Jan 2027, left by the first real `labkit visit`) |
 | `lab-icesuite-lab-server` | `lab.server.env` | server | The shared test servers for every project on this host (`icesuite labkit server`) |
 | `lab-icesuite-lab-img-<kind>` | `lab.image.env` | img-<kind> | Short-lived: builds one base image, then is destroyed (`images/build.sh`) |
 | `lab-icesuite-lab-verify-<kind>` | `.lab/verify-<kind>.env` | verify-<kind> | Short-lived: boots a built image and runs its smoke check (`images/verify.sh`) |
