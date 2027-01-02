@@ -29,7 +29,8 @@ function lab(t, { guests = 0, freeMb = 60000, maxGuests = 4, disk = '/pool/VMDis
   fs.writeFileSync(f('setup.ps1'), ''); fs.writeFileSync(f('check.ps1'), ''); fs.writeFileSync(f('src.tgz'), '');
   put('sleep', 'exec /usr/bin/sleep 0.02');
   // the hooks: a file hook-NAME in the fake lab is run at that moment
-  put('virsh', `case "$*" in
+  put('virsh', `for u in system session; do case "$*" in *"qemu:///$u list --name"*) [ ! -e "$D/mute-$u" ] || exit 1;; esac; done
+case "$*" in
   *"qemu:///system list"*) cat "$D/others"; [ ! -e "$D/on" ] || echo lab-icesuite-lab-win11dev;;
   *domid*) if [ -s "$D/no-domid" ]; then sed -i 1d "$D/no-domid"; exit 1; fi; [ -e "$D/on" ] && wc -l < "$D/starts" || echo -;;
   *dominfo*) [ ! -e "$D/stays" ] || exit 1;;
@@ -200,6 +201,15 @@ test("the lab's limits: a fourth guest needs 32 GB, a fifth never starts, and di
   const l = lab(t, { disk: '/pool/default/w.qcow2' }); const r = l.visit('One');
   assert.equal(r.status, 1); assert.match(r.out, /outside the pool VMDisks/); assert.match(r.out, /FAILED at disk/); assert.equal(l.did(), '');
 });
+
+for (const uri of ['system', 'session']) {
+  test(`no answer from virsh on qemu:///${uri}: the visit waits, and gives way if it already started`, (t) => {
+    const l = lab(t); fs.writeFileSync(l.f(`mute-${uri}`), ''); const why = new RegExp(`virsh gives no answer on qemu:///${uri}, so the running guests can't be counted`);
+    const r = l.visit('One', '--wait', '0'); assert.equal(r.status, 75, r.out); assert.match(r.out, why); assert.equal(l.did(), '');
+    fs.rmSync(l.f(`mute-${uri}`)); l.hook('start', `touch "$D/mute-${uri}"`);
+    const s = l.visit('Two', '--wait', '0'); assert.equal(s.status, 75, s.out); assert.match(s.out, /counted: giving way/); assert.equal(l.did(), 'start down'); assert.equal(l.on(), false);
+  });
+}
 
 test('guests that start at the same time: the visit gives way, then tries again', (t) => {
   const l = lab(t, { guests: 3 });

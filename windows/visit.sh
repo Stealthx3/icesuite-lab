@@ -11,6 +11,7 @@
 VISIT_DIR="$STATE/visit"
 VISIT_PY="$(cat "$ROOT/windows/visit.py")"   # read now: an edit during a visit must not reach it
 VISIT_FD='' VISIT_SIGNAL='' VISIT_CLOSER='' VISIT_FAILED='' VISIT_CODE=0 VISIT_LOG=/dev/null
+VISIT_DOWN='win down'   # what a message tells people to run; visit/lab-visit.sh, which sources this file too, has its own
 
 visit_usage() {
   cat >&2 <<'U'
@@ -79,7 +80,7 @@ visit_step() {
   local name="$1" limit="$2" onsignal="$3" pid end; shift 3
   [ "$name" = start ] || visit_say "$name"
   set -m
-  ( exec {VISIT_FD}>&-; trap - INT TERM HUP; "$@" 2>&1 | python3 -c "$VISIT_PY" stream "$STATE/password" "$VISIT_LOG" ) </dev/null &
+  ( exec {VISIT_FD}>&-; trap - INT TERM HUP; "$@" 2>&1 | python3 -c "$VISIT_PY" stream "$STATE/password" "${VISIT_STEP_LOG:-$VISIT_LOG}" ) </dev/null &
   pid=$!; set +m
   end=$((SECONDS + limit)); VISIT_RC=0
   while kill -0 "$pid" 2>/dev/null; do
@@ -138,7 +139,7 @@ visit_closer() { # visit_closer PARENT
     echo "$(visit_who), which ended early; the guest is being shut down" > "$VISIT_DIR/who.new"; mv "$VISIT_DIR/who.new" "$VISIT_DIR/who"
     for _ in 1 2 3; do (cmd_down) || true; visit_verdict; [ "$VISIT_GUEST" = ours ] || break; done
   fi
-  [ "$VISIT_GUEST" = off ] || echo "visit: ended early; the guest is on or its state is unknown ($VISIT_GUEST): run win down"
+  [ "$VISIT_GUEST" = off ] || echo "visit: ended early; the guest is on or its state is unknown ($VISIT_GUEST): run $VISIT_DOWN"
 }
 visit_arm() {
   visit_mark no
@@ -159,9 +160,9 @@ visit_shutdown() { # the guest is off at the end, or the visit fails and says so
   done
   case "$VISIT_GUEST" in
     off) visit_mark no; return 0 ;;
-    ours) visit_say "THE GUEST IS STILL RUNNING: run win down" ;;
-    other) visit_say "the running guest is no longer the one this visit started: left alone. Whoever started it has to run win down" ;;
-    *) visit_say "can't tell whether the guest this visit started is still running: run win down" ;;
+    ours) visit_say "THE GUEST IS STILL RUNNING: run $VISIT_DOWN" ;;
+    other) visit_say "the running guest is no longer the one this visit started: left alone. Whoever started it has to run $VISIT_DOWN" ;;
+    *) visit_say "can't tell whether the guest this visit started is still running: run $VISIT_DOWN" ;;
   esac
   visit_fail shutdown 1
 }
@@ -191,7 +192,8 @@ visit_look() { # visit_look TOKEN
       else VISIT_WHY="the guest is running, started outside a visit"; fi ;;
     "shut off")
       rm -f "$VISIT_DIR/kept"
-      VISIT_OTHERS="$(suite_active)"; VISIT_FREE_MB="$(awk '/^MemAvailable/ {print int($2/1024)}' "${LAB_MEMINFO:-/proc/meminfo}")"
+      VISIT_OTHERS="$(suite_active 2>/dev/null)" || VISIT_OTHERS=0   # then check_cap refuses
+      VISIT_FREE_MB="$(awk '/^MemAvailable/ {print int($2/1024)}' "${LAB_MEMINFO:-/proc/meminfo}")"
       if VISIT_WHY="$(check_cap 2>&1)"; then VISIT_TURN=start; else VISIT_WHY="${VISIT_WHY#win11-dev: }"; fi ;;
     *) VISIT_WHY="the guest's state is '${s:-unknown}'" ;;
   esac
@@ -210,8 +212,11 @@ visit_turn() { # visit_turn TOKEN END: returns with the lock held and VISIT_TURN
     visit_nap 30
   done
 }
-visit_crowded() { # other guests that started while ours did: more than the lab allows, so ours gives way
-  local n max; n="$(suite_active)"; max="$(lab_setting LAB_MAX_GUESTS maxGuests 3)"
+visit_crowded() { # other guests that started while ours did: more than the lab allows, so ours gives way; why in VISIT_WHY
+  local n='' max
+  for _ in 1 2 3 4 5; do n="$(suite_active 2>&1)" && break; VISIT_WHY="$n, so the running guests can't be counted"; n=''; sleep 1; done
+  [ -n "$n" ] || return 0
+  VISIT_WHY="other guests started meanwhile, more than the lab allows"; max="$(lab_setting LAB_MAX_GUESTS maxGuests 3)"
   (( n >= max || (n >= 3 && n > VISIT_OTHERS && VISIT_FREE_MB < 32768) ))
 }
 
@@ -284,7 +289,7 @@ cmd_visit() {
     else
       [ -n "$VISIT_SIGNAL" ] || visit_nap 10
       visit_crowded || { ready=1; break; }
-      visit_say "other guests started meanwhile, more than the lab allows: giving way"
+      visit_say "$VISIT_WHY: giving way"
       visit_shutdown; tries=$((tries + 1))
       visit_ok || break
       (( tries < 3 )) || { visit_fail "room (gave way three times)" 75; break; }

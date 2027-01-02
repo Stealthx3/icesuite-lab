@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 // icesuite labkit — icesuite-lab's commands, as an icesuite-devkit plug-in.
-// devkit 1.2.0+ forwards `icesuite lab server|image|win|guests|hw|qemu|walk …` here (package.json → icesuite.lab), and
+// devkit 1.2.0+ forwards `icesuite lab server|image|win|visit|guests|hw|qemu|walk …` here (package.json → icesuite.lab), and
 // `icesuite audit` runs `guests --json`. `icesuite labkit …` keeps working for devkit 1.1.0 and earlier.
 //
 //   icesuite labkit server provision|up [id…]|down [id…]|status|ports|map [--json]|url ID|creds --pipe [NAME…]|reset [id…]|kernel [--port ID=PORT]
 //   icesuite labkit image list | build KIND | smoke KIND [VOLUME]
 //   icesuite labkit win build|up|down|check|status|autologon|usb|desktop|visit|copy
+//   icesuite labkit visit --as NAME --results DIR --step NAME=FILE… [--role ROLE] …   one unattended visit to this project's guest (visit --help)
 //   icesuite labkit guests [--json] [--max 3]
 //   icesuite labkit qemu build | install [DEB] | remove | check | status
 //   icesuite labkit hw list [GUEST] | attach GUEST PROFILE [--layer 1|2] | detach GUEST [PROFILE]   (--uri URI)
@@ -174,6 +175,14 @@ function imageCmd(args) {
 function winCmd(args) {
   const r = spawnSync('bash', [path.join(PKG, 'windows', 'win11-dev.sh'), ...args], { cwd: ROOT, stdio: 'inherit', env: process.env });
   process.exit(r.status ?? 1);
+}
+
+// ---- visit (this project's Linux guest) -------------------------------------------------------------------
+async function visitCmd(args) { // not spawnSync: a signal to this process has to reach the visit, which then shuts the guest down
+  const p = spawn('bash', [path.join(PKG, 'visit', 'lab-visit.sh'), ...args], { cwd: process.cwd(), stdio: 'inherit',
+    env: { ...process.env, ICESUITE_ROOT: ROOT, VISIT_NODE: process.execPath } });
+  for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => p.kill(s));
+  process.exit(await new Promise((done) => { p.on('error', () => done(1)); p.on('exit', (code) => done(code ?? 1)); }));
 }
 
 // ---- guests (audit piece) -------------------------------------------------------------------------------
@@ -1086,6 +1095,7 @@ switch (cmd) {
   case 'server': serverCmd(rest); break;
   case 'image': imageCmd(rest); break;
   case 'win': winCmd(rest); break;
+  case 'visit': await visitCmd(rest); break;
   case 'guests': guestsCmd(rest); break;
   case 'hw': hwCmd(rest); break;
   case 'qemu': qemuCmd(rest); break;
@@ -1096,7 +1106,7 @@ switch (cmd) {
   case 'place': placeCmd(rest); break;
   case undefined: case 'help': case '--help': case '-h': {
     const src = fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n');
-    console.log(src.slice(1, 14).map((l) => l.replace(/^\/\/ ?/, '')).join('\n')); break;
+    console.log(src.slice(1, src.findIndex((l) => l.startsWith('import '))).map((l) => l.replace(/^\/\/ ?/, '')).join('\n')); break;
   }
   default: die(`unknown command "${cmd}" (try: icesuite labkit help)`, 2);
 }

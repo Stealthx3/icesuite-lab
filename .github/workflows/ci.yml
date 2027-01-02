@@ -51,7 +51,7 @@ jobs:
       - name: Walk (crawler unit tests)
         run: python3 -m unittest discover -s walk
       - name: shellcheck
-        run: shellcheck --severity=warning images/*.sh servers/*.sh servers/jellyfin/*.sh windows/*.sh qemu/*.sh
+        run: shellcheck --severity=warning images/*.sh servers/*.sh servers/jellyfin/*.sh windows/*.sh qemu/*.sh visit/*.sh lib/*.sh
       - name: PII scan (working tree)
         run: icesuite pii scan
       - name: PII scan (history)

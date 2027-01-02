@@ -20,6 +20,10 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck disable=SC1091
 . "$ROOT/windows/win11-dev.env"
+# shellcheck disable=SC2034 # read by cap.sh
+CAP_GUEST="$WIN_GUEST"
+# shellcheck source=lib/cap.sh
+. "$ROOT/lib/cap.sh"
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}/icesuite-lab/win11-dev"
 KEY="${LAB_SSH_KEY:-$HOME/.ssh/id_ed25519.pub}"
 V() { virsh -q -c "$WIN_URI" "$@"; }
@@ -153,47 +157,13 @@ cmd_usb() {
   esac
 }
 
-# The guests that count toward the cap: IceSuite's own names (lib/guests.mjs SUITE_GUESTS, plus LAB_SUITE_GUESTS),
-# less other projects' guests (OTHER_GUESTS, plus LAB_MAX_GUESTS_IGNORE and machine.json's lab.maxGuestsIgnore).
-suite_patterns() { echo "lab-ice* lab-audiocaps-* lab-displaycaps-* lab-inputcaps-* lab-jfsso-* themeable-* argosy-lab-* ${LAB_SUITE_GUESTS:-}"; }
-ignore_patterns() {
-  local m="${XDG_CONFIG_HOME:-$HOME/.config}/icesuite/machine.json"
-  echo "lab-ti-* lab-jobs-* lab-tick-tock-* lab-th-* lab-altered-* lab-hookfix-* ${LAB_MAX_GUESTS_IGNORE:-}"
-  [ -r "$m" ] && python3 -c 'import json,sys; print(" ".join(json.load(open(sys.argv[1])).get("lab", {}).get("maxGuestsIgnore", [])))' "$m" 2>/dev/null || true
-}
-count_suite() { # names on stdin -> how many count (the Windows guest itself never does)
-  local pats=() incl=() g p hit skip n=0
-  read -r -a pats <<< "$(ignore_patterns | tr '\n' ' ')"
-  read -r -a incl <<< "$(suite_patterns)"
-  while read -r g; do
-    [ -n "$g" ] && [ "$g" != "$WIN_GUEST" ] || continue
-    hit=0; skip=0
-    # shellcheck disable=SC2053 # the patterns are meant to match
-    for p in "${incl[@]}"; do [[ "$g" == $p ]] && hit=1; done
-    # shellcheck disable=SC2053
-    for p in "${pats[@]}"; do [[ "$g" == $p ]] && skip=1; done
-    (( hit && ! skip )) && n=$((n + 1))
-  done
-  echo "$n"
-}
-suite_active() { # IceSuite guests holding memory on either URI
-  for u in qemu:///system qemu:///session; do virsh -c "$u" list --name 2>/dev/null; done | count_suite
-}
-lab_setting() { # lab_setting VARIABLE KEY DEFAULT: the environment, else machine.json's lab.KEY, else the default (as devkit does)
-  local m="${XDG_CONFIG_HOME:-$HOME/.config}/icesuite/machine.json" v="${!1:-}"
-  [ -n "$v" ] || v="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("lab", {}).get(sys.argv[2], ""))' "$m" "$2" 2>/dev/null)" || true
-  [[ "$v" =~ ^[0-9]+$ ]] || v="$3"
-  echo "$v"
-}
-# The guest limit and the memory rule of devkit's lab.sh (check_guests, check_ram): under maxGuests, and the reserve
-# still free after this guest. A guest beyond the third also needs 32 GB available (the owner, 31 Dec).
+# Which guests count, and the rule for one more: lib/cap.sh.
 check_cap() {
-  local n max reserve avail
-  n="$(suite_active)"; max="$(lab_setting LAB_MAX_GUESTS maxGuests 3)"; reserve="$(lab_setting LAB_HOST_RESERVE_MB hostReserveMb 4096)"
-  avail="$(awk '/^MemAvailable/ {print int($2/1024)}' "${LAB_MEMINFO:-/proc/meminfo}")"
-  (( n < max )) || die "guest limit: $n IceSuite guests already active (cap $max; not counted: $(ignore_patterns | tr '\n' ' ')); shut one down first"
-  (( n < 3 || avail >= 32768 )) || die "guest limit: $n IceSuite guests already active, and one more needs 32768 MB available; there are $avail MB"
-  (( avail - WIN_RAM_MB >= reserve )) || die "not enough host RAM: $avail MB available, the guest wants $WIN_RAM_MB MB, reserve $reserve MB"
+  ! cap_look "$WIN_RAM_MB" || return 0
+  [ -z "$CAP_WHY" ] || die "$CAP_WHY, so the running guests can't be counted"
+  (( CAP_N < CAP_MAX )) || die "guest limit: $CAP_N IceSuite guests already active (cap $CAP_MAX; not counted: $(ignore_patterns | tr '\n' ' ')); shut one down first"
+  (( CAP_N < 3 || CAP_AVAIL >= 32768 )) || die "guest limit: $CAP_N IceSuite guests already active, and one more needs 32768 MB available; there are $CAP_AVAIL MB"
+  die "not enough host RAM: $CAP_AVAIL MB available, the guest wants $WIN_RAM_MB MB, reserve $CAP_RESERVE MB"
 }
 check_space() { # installed and provisioned, the thin disk holds about 45 GB
   # shellcheck disable=SC1091
