@@ -171,7 +171,11 @@ form that always works, from this checkout, is `node bin/labkit.mjs <command>` (
     the visit is killed; the lock ends when that shutdown is done. Something that kills both at once (`systemctl stop`
     of the whole unit, a harness that kills the cgroup) leaves the guest on: run `win down`.
   - If the guest is still on at the end, or virsh can't say, the visit fails at `shutdown` and says to run `win down`.
-  - `win down` ends with 0 only when the guest is off or was never built. Otherwise it ends with 1, and its last line says
+  - **Updates:** `win down`, also at the end of a visit, first asks whether Windows is installing updates (`win updates`).
+    If it is, `win down` waits up to 30 minutes, then ends with 76 and leaves the guest on, holding its place and memory. If
+    Windows waits for a restart, the shutdown itself gets 30 minutes, because Windows may finish the update in it. If there
+    is no clear answer, it says so and shuts down as usual. It never switches the guest off.
+  - `win down` ends with 0 only when the guest is off or was never built. Otherwise it ends with 1 (76: see Updates), and its last line says
     why: who has the guest and since when, that Windows did not shut down, or that virsh gives no answer. A script has
     to look at the exit code: `win down | tail -1` ends with `tail`'s, unless `set -o pipefail` is on.
   - A visit or a copy whose process is gone holds nothing: the kernel drops its lock. Only a handover with `--keep`
@@ -186,6 +190,12 @@ form that always works, from this checkout, is `node bin/labkit.mjs <command>` (
     limit, the visit gives way and waits again. Every disk of the guest must be in the lab's pool.
   - The lab account's password is replaced in the output and the log; a fetched file that holds it as plain text is
     deleted and the visit fails. Archives are not looked into.
+- Windows, is it installing updates: `icesuite labkit win updates`. Exit 0: no. 10: yes. 11: it waits for a restart to finish
+  one. 12: don't know. 1: the guest is off. Only 0 is good enough before cutting the guest's power.
+  - Two places are asked (`windows/updates.ps1`). Over SSH: whether TiWorker runs, and the two registry keys for a due restart.
+    On the signed-in desktop: Windows Update itself, which refuses a caller over SSH with "Access is denied". So without
+    automatic sign-in the answer is "don't know", unless the first place already saw something.
+  - It uses ordinary rights. A question that is refused, fails or takes over a minute counts as "don't know", never as "no".
 - Linux, one unattended visit to a project's own guest, run from that project's folder:
   ```
   icesuite labkit visit --as NAME --role main --results DIR --packages "xvfb xauth" \

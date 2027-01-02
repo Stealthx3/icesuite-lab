@@ -15,6 +15,7 @@
 - Windows: `win down` and `win destroy` end with an error when virsh can't describe the guest or gives no answer; that used to pass for "not built", exit 0, with the guest still on.
 - `icesuite labkit visit` (also `icesuite lab visit`): one unattended visit to a project's own Linux guest: waits for a place, memory and disk space and says what it waits for, runs the steps, fetches the results, and always shuts the guest down. `lib/cap.sh` holds the guest list and the limit that it shares with `win up`.
 - `hw av up` uses `lib/cap.sh` too: machine.json's `maxGuests` instead of a fixed 3, the memory rule, and a refusal when virsh gives no answer. The count now sees guests that run without libvirt, such as the av guest, and a computer without libvirt's system or session service can still start its first guest.
+- Windows: `win updates` says whether Windows is installing updates or waits for a restart, each answer with its own exit code. `win down` and the end of a visit ask it first: they wait up to 30 minutes for an installation, then leave the guest on (exit 76), and give a shutdown that may finish an update 30 minutes instead of 5.
 
 ## [1.0.0] - 2026-12-27
 
