@@ -49,6 +49,7 @@ cap_look() { # cap_look RAM_MB
   CAP_WHY='' CAP_N=0; CAP_MAX="$(lab_setting LAB_MAX_GUESTS maxGuests 3)"; CAP_RESERVE="$(lab_setting LAB_HOST_RESERVE_MB hostReserveMb 4096)"
   CAP_AVAIL="$(awk '/^MemAvailable/ {print int($2/1024)}' "${LAB_MEMINFO:-/proc/meminfo}")"
   CAP_NEED=$(( $1 + CAP_RESERVE ))
+  # shellcheck disable=SC2034 # CAP_WHY is for the caller
   CAP_NAMES="$(suite_running 2>&1)" || { CAP_WHY="$CAP_NAMES" CAP_NAMES=''; return 1; }
   CAP_N="$(grep -c . <<< "$CAP_NAMES")" || true
   (( CAP_N < 3 || CAP_NEED >= 32768 )) || CAP_NEED=32768
