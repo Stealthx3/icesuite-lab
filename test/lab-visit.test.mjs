@@ -153,6 +153,12 @@ for (const uri of ['system', 'session']) {
   });
 }
 
+test('the project\'s other guests count, also when the shared list lacks its name', (t) => {
+  const l = lab(t, { guests: 2, others: 'lab-newname-desktop\nlab-newname-snap\nlab-else-main\n' });
+  l.write('project/lab.env', 'LAB_PROJECT=newname\nLAB_AUTO_VIEW=0\n');
+  const r = l.visit('One', ...l.ok, '--wait', '0'); assert.equal(r.status, 75, r.out); assert.match(r.out, /no guest place: 4 of 4 taken \(lab-icetest-0 lab-icetest-1 lab-newname-desktop lab-newname-snap\)/);
+});
+
 test('two visits at once: the second waits for the first and names it', async (t) => {
   const l = lab(t); const one = l.start('One', ...l.step('hold', 'while [ ! -e "$OLDPWD/go" ] && [ ! -e ../../go ]; do /usr/bin/sleep 0.05; done'));
   await l.until('the step', () => fs.existsSync(l.f('out-One/step-hold.log')));

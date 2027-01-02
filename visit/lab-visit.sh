@@ -87,6 +87,7 @@ lab_load() { # after lab_config: the shared parts, with this guest's own state f
   STATE="${XDG_STATE_HOME:-$HOME/.local/state}/icesuite-lab/visit/$WIN_GUEST"
   # shellcheck disable=SC2034 # read by the files sourced here
   CAP_GUEST="$WIN_GUEST" ROOT="$PKG"
+  LAB_SUITE_GUESTS="${LAB_SUITE_GUESTS:-} lab-$CFG_LAB_PROJECT-*"   # this project's other guests count, whatever its name
   . "$PKG/lib/cap.sh"; . "$PKG/windows/visit.sh"
   VISIT_PY="$(cat "$PKG/visit/log.py")"; VISIT_DOWN="icesuite lab down $ROLE"
   m="$(V dominfo "$WIN_GUEST" | awk '/^Max memory/ {print int($3/1024)}')"; GUEST_MB="${m:-4096}"
