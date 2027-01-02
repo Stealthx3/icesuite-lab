@@ -27,7 +27,7 @@ function lab(t, { guests = 0, freeMb = 60000, maxGuests = 4, disk = '/pool/VMDis
   fs.writeFileSync(f('meminfo'), `MemAvailable: ${freeMb * 1024} kB\n`);
   fs.writeFileSync(f('icesuite-lab/win11-dev/password'), PASSWORD + '\n');
   fs.writeFileSync(f('setup.ps1'), ''); fs.writeFileSync(f('check.ps1'), ''); fs.writeFileSync(f('src.tgz'), '');
-  put('sleep', 'exec /usr/bin/sleep 0.02');
+  put('sleep', 'exec /usr/bin/sleep 0.02'); put('ps', 'exit 0');
   // the hooks: a file hook-NAME in the fake lab is run at that moment
   put('virsh', `for u in system session; do case "$*" in *"qemu:///$u list --name"*) [ ! -e "$D/mute-$u" ] || exit 1;; esac; done
 case "$*" in

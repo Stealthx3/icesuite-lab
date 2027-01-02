@@ -45,7 +45,7 @@ lab exec -r "$role" 'set -e
 # a new login for the kvm group; the av guest boots the same hw image, nested
 lab exec -r "$role" 'set -e
   export PATH=/opt/icesuite-qemu/bin:$PATH ICESUITE_AV_IMAGE=$(ls ~/img/*.qcow2) ICESUITE_AV_DIR=$HOME/av LAB_SSH_KEY=$HOME/.ssh/id_ed25519.pub
-  echo "== hw av up (the HDMI sink on the package QEMU, inside this guest)"; node bin/labkit.mjs hw av up
+  echo "== hw av up (the HDMI sink on the package QEMU, inside this guest)"; LAB_HOST_RESERVE_MB=0 node bin/labkit.mjs hw av up   # this guest serves nothing else
   echo "== hw sinks"; node bin/labkit.mjs hw sinks || true
   node bin/labkit.mjs hw av down
   mkdir -p ~/p4-out; cp ~/.local/state/icesuite-lab/gate/sinks-*.json ~/p4-out/'

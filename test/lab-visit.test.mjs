@@ -30,7 +30,7 @@ function lab(t, { guests = 0, freeMb = 60000, maxGuests = 4, diskGb = 200, other
   git('init', '-q'); git('add', '-A'); git('commit', '-qm', 'x');
   put('sleep', 'exec /usr/bin/sleep 0.02');
   put('df', 'echo Avail; cat "$D/disk"');
-  put('pgrep', 'exit 1');
+  put('pgrep', 'exit 1'); put('ps', '[[ "$*" == *args=* ]] && exit 0; exec /usr/bin/ps "$@"');
   put('sudo', 'while [[ "$1" == *=* ]]; do export "$1"; shift; done; exec "$@"');
   put('apt-get', 'echo "apt-get $*" >> "$D/did"; [ ! -e "$D/hook-apt" ] || . "$D/hook-apt"; [ "$1" != install ] || echo "ii  xvfb 2.0" >> "$D/installed"');
   put('dpkg-query', 'echo "ii  bash 1.0"; echo "rc  gone 1.0"; cat "$D/installed" 2>/dev/null; exit 0');

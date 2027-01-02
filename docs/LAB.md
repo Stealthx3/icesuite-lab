@@ -39,6 +39,11 @@ names only, so a new project's guests never count by accident (`lib/guests.mjs`,
 | `themeable-*` | IceRom (romm-themeable): `themeable-lab` |
 | `argosy-lab-*` | Argosy's test desktops, on `qemu:///session` (owner, 17 Dec) |
 
+`win up`, `win visit`, `labkit visit` and `hw av up` share one count and one limit, `lib/cap.sh`: `maxGuests` in machine.json
+(3 without it), and 32 GB available for a guest beyond the third. They ask `qemu:///system` and `qemu:///session` and
+look at the running QEMU processes, which also shows the av guest (a plain QEMU). If one of the two gives no answer,
+nothing starts. A libvirt that isn't there at all is no reason to refuse.
+
 Never counted, even if a name above matched: `lab-ti-*`, `lab-jobs-*`, `lab-tick-tock-*`, `lab-th-*` (New Dawn),
 `lab-altered-*` (Altered Universe), `lab-hookfix-*` (a hooks test). `LAB_SUITE_GUESTS` adds IceSuite names and `LAB_MAX_GUESTS_IGNORE` or
 machine.json's `lab.maxGuestsIgnore` adds ignores (space-separated globs).
@@ -367,7 +372,7 @@ qemu:///session alike). Even past that, each system guest's own AppArmor profile
 sink's ELD and capture files. Rather than loosen AppArmor, `hw av` runs the package's QEMU as a plain process under
 the user, as IceFin Player's tier runs its QEMU today. It reads a user-readable copy of the hw image
 (`icesuite-session-hw-<date>.qcow2`; the pool's images belong to libvirt-qemu), keeps its overlay in the lab pool,
-and `hw av up` and `labkit guests` count it toward the 3-guest cap. If the owner wants it as a libvirt guest
+and `hw av up` and `labkit guests` count it toward the guest limit. If the owner wants it as a libvirt guest
 later, that needs a local AppArmor rule for the daemon (`/etc/apparmor.d/local/`) and per-guest file access: an
 owner step, not needed for the gate.
 

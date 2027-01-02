@@ -158,13 +158,7 @@ cmd_usb() {
 }
 
 # Which guests count, and the rule for one more: lib/cap.sh.
-check_cap() {
-  ! cap_look "$WIN_RAM_MB" || return 0
-  [ -z "$CAP_WHY" ] || die "$CAP_WHY, so the running guests can't be counted"
-  (( CAP_N < CAP_MAX )) || die "guest limit: $CAP_N IceSuite guests already active (cap $CAP_MAX; not counted: $(ignore_patterns | tr '\n' ' ')); shut one down first"
-  (( CAP_N < 3 || CAP_AVAIL >= 32768 )) || die "guest limit: $CAP_N IceSuite guests already active, and one more needs 32768 MB available; there are $CAP_AVAIL MB"
-  die "not enough host RAM: $CAP_AVAIL MB available, the guest wants $WIN_RAM_MB MB, reserve $CAP_RESERVE MB"
-}
+check_cap() { cap_look "$WIN_RAM_MB" || die "$(cap_refusal "$WIN_RAM_MB")"; }
 check_space() { # installed and provisioned, the thin disk holds about 45 GB
   # shellcheck disable=SC1091
   . "$ROOT/lib/space.sh"; space_check "$WIN_POOL" "$WIN_URI" "${WIN_EXPECT_GB:-45}" "building $WIN_GUEST" || exit 1

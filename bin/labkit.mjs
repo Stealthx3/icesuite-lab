@@ -238,9 +238,10 @@ function guestSsh(uri, g) {
 // libvirt can't run /opt/icesuite-qemu here (the host's AppArmor lets its daemon execute only the system QEMU),
 // so this guest is a plain QEMU process run as the user, as IceFin Player's Virtual AV tier runs it. It boots the
 // newest hw image (Debian's generic kernel: the cloud kernel has no sound drivers) through a user-readable copy,
-// its overlay lives in the lab pool, and it counts toward the 3-guest cap.
+// its overlay lives in the lab pool, and it counts toward the guest limit.
 const AV = 'lab-icesuite-lab-av';
 const AV_PORT = Number(process.env.ICESUITE_AV_PORT || 22222);
+const AV_RAM_MB = 4096;
 const avDir = () => path.join(STATE, 'av');
 const avQemu = '/opt/icesuite-qemu/bin/qemu-system-x86_64';
 function avPid() {
@@ -266,14 +267,10 @@ function avPeripherals() { return (qmp('qom-list', { path: '/machine/peripheral'
 function poolPath(pool) {
   return (sh('virsh', ['-c', 'qemu:///system', 'pool-dumpxml', pool]).stdout.match(/<path>([^<]+)<\/path>/) || [])[1] || die(`no pool ${pool}`);
 }
-function suiteGuestsRunning() {
-  const pats = suitePatterns(machineData().lab, process.env);
-  let n = 0;
-  for (const uri of ['qemu:///system', 'qemu:///session']) {
-    const l = sh('virsh', ['-c', uri, 'list', '--all']);
-    if (l.status === 0) n += parseList(l.stdout).filter((g) => g.state === 'running' && isSuiteGuest(g.name, pats)).length;
-  }
-  return n;
+function capCheck(guest, ramMb) { // lib/cap.sh: the guest list, the limit and the memory rule of win up and the visits
+  const r = spawnSync('bash', ['-c', `set -uo pipefail; CAP_GUEST="$1"; . "${path.join(PKG, 'lib', 'cap.sh')}"; cap_look "$2" || { cap_refusal "$2"; exit 1; }`, 'cap',
+    guest, String(ramMb)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
+  if (r.status !== 0) die(r.stdout.trim() || `can't tell whether ${guest} may start`);
 }
 function avSsh() {
   const key = (process.env.LAB_SSH_KEY || path.join(os.homedir(), '.ssh', 'id_ed25519.pub')).replace(/\.pub$/, '');
@@ -313,9 +310,8 @@ function avCmd(args) {
   }
   if (sub === 'up') {
     if (avPid()) { console.log(`hw av: ${AV} already running`); return; }
+    capCheck(AV, AV_RAM_MB);
     if (!fs.existsSync(avQemu)) die(`no IceSuite QEMU at ${avQemu} (docs/LAB.md, "Owner steps")`);
-    const n = suiteGuestsRunning();
-    if (n >= 3) die(`${n} IceSuite guests already running (cap 3, both URIs; IceSuite's guests only, docs/LAB.md): shut one down first`);
     fs.mkdirSync(path.join(dir, 'capture'), { recursive: true });
     if (!fs.existsSync(disk())) {
       let copy;
@@ -362,7 +358,7 @@ function avCmd(args) {
       const p = hw.findProfile(path.join(PKG, 'profiles'), id);
       return ['-device', `ich9-intel-hda,id=hda-a${i}`, '-device', `${p.data.codec},id=${avDevId(p.name)},bus=hda-a${i}.0,audiodev=lab-none`];
     });
-    const child = spawn(avQemu, ['-name', `${AV},process=${AV}`, '-enable-kvm', '-cpu', 'host', '-m', '4096', '-smp', '4',
+    const child = spawn(avQemu, ['-name', `${AV},process=${AV}`, '-enable-kvm', '-cpu', 'host', '-m', String(AV_RAM_MB), '-smp', '4',
       '-display', 'none', '-serial', `file:${path.join(dir, 'serial.log')}`, '-pidfile', path.join(dir, 'pid'),
       '-qmp', `unix:${path.join(dir, 'qmp.sock')},server=on,wait=off`,
       '-drive', `file=${disk()},if=virtio`, '-drive', `file=${path.join(dir, 'seed.iso')},media=cdrom,readonly=on`,
